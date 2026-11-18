@@ -43,7 +43,10 @@ function crearMapaOsm(el: HTMLElement, centro: Coordenadas): MapaAdapter {
   const mapa = L.map(el, { zoomControl: true }).setView([centro.lat, centro.lng], 13);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-    maxZoom: 19
+    maxZoom: 19,
+    // El servidor envía Referrer-Policy: same-origin y OSM bloquea (403) los tiles sin Referer;
+    // aquí se envía solo el origen, sin ruta ni parámetros
+    referrerPolicy: 'strict-origin-when-cross-origin'
   }).addTo(mapa);
   el.classList.add('mapa-osm');
 
