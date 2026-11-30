@@ -12,11 +12,15 @@ import {
   pendingReturnsOf,
   unresolvedStop,
   turnLoad,
+  turnUnits,
+  spaceFor,
 } from './planning.mjs';
+import { productFor } from './products.mjs';
 
 const ORDER_DETAILS_QUERY = `
   SELECT p.*, e.nombre_estado, c.nombre, c.telefono,
          d.calle, d.numero, d.comuna, d.latitud, d.longitud,
+         pr.codigo AS codigo_producto, pr.litros, pr.cupos,
          COALESCE((
            SELECT SUM(monto)
            FROM pago
@@ -26,6 +30,7 @@ const ORDER_DETAILS_QUERY = `
   JOIN estado_pedido e ON e.id_estado = p.id_estado_actual
   JOIN cliente c ON c.id_cliente = p.id_cliente
   JOIN direccion d ON d.id_direccion = p.id_direccion_entrega
+  LEFT JOIN producto pr ON pr.id_producto = p.id_producto
 `;
 
 // Monto a pagar: bidones más recargo de delivery. Un retiro de envases no se cobra.
@@ -72,13 +77,18 @@ export async function enqueueOrder(db, user, id, targetTurnId = null) {
   }
   const turn = turns[0];
   const remaining = currentOrder.cantidad - currentOrder.entregados;
-  const queued = await turnLoad(db, turn.id);
-  if (queued + remaining > (await getBalance(db, 'BODEGA', 'LLENO'))) {
+  // Llenos del mismo formato en bodega y cupos libres en el furgón
+  const queued = await turnUnits(db, turn.id, currentOrder.id_producto);
+  if (
+    queued + remaining >
+    (await getBalance(db, 'BODEGA', 'LLENO', currentOrder.id_producto))
+  ) {
     return;
   }
   if (turn.vehiculo_id) {
     const vehicle = await one(db, 'SELECT * FROM vehiculo WHERE id=$1', [turn.vehiculo_id]);
-    if (!vehicle.activo || queued + remaining > vehicle.capacidad) {
+    const load = await turnLoad(db, turn.id);
+    if (!vehicle.activo || load + spaceFor(currentOrder, remaining) > vehicle.capacidad) {
       return;
     }
   }
@@ -150,6 +160,9 @@ async function createOrder(db, user, body) {
     address.id_cliente,
   ]);
   const count = integer(body.cantidad, 'Cantidad');
+  // Formato y precio salen del catálogo en el servidor (el navegador no fija el precio)
+  const product = await productFor(db, body.id_producto);
+  fail(!product.activo, `${product.nombre} no está a la venta`, 409);
   fail(
     body.medio_preferido && !['WEBPAY', 'TRANSFERENCIA'].includes(body.medio_preferido),
     'Medio de pago no habilitado',
@@ -166,16 +179,18 @@ async function createOrder(db, user, body) {
   const recargo = body.con_recargo ? recargoDelivery(address.comuna) : 0;
   const currentOrder = await one(
     db,
-    `INSERT INTO pedido(id_cliente,id_direccion_entrega,id_estado_actual,cantidad,tipo_producto,autorizacion,recargo,medio_preferido)
-   VALUES ($1,$2,(SELECT id_estado FROM estado_pedido WHERE nombre_estado='Pendiente'),$3,$4,$5,$6,$7) RETURNING *`,
+    `INSERT INTO pedido(id_cliente,id_direccion_entrega,id_estado_actual,cantidad,tipo_producto,autorizacion,recargo,medio_preferido,id_producto,precio_unitario)
+   VALUES ($1,$2,(SELECT id_estado FROM estado_pedido WHERE nombre_estado='Pendiente'),$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
     [
       address.id_cliente,
       address.id_direccion,
       count,
-      text(body.tipo_producto ?? 'Bidón de agua purificada 20L', 'Tipo'),
+      product.nombre,
       alert ? 'PENDIENTE' : 'LIBRE',
       recargo,
       body.medio_preferido ?? null,
+      product.id_producto,
+      product.precio,
     ],
   );
   await changeState(
@@ -185,7 +200,10 @@ async function createOrder(db, user, body) {
     'Pendiente',
     'Pedido ingresado por administración desde WhatsApp',
   );
-  await audit(db, user, 'Crear pedido', currentOrder.id_pedido, { cantidad: count });
+  await audit(db, user, 'Crear pedido', currentOrder.id_pedido, {
+    cantidad: count,
+    formato: product.codigo,
+  });
   if (body.solicitud_id) {
     await convertRequest(
       db,

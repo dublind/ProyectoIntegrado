@@ -9,6 +9,7 @@ import { handleTurns } from './services/turns.mjs';
 import { handleStops } from './services/stops.mjs';
 import { handleReturns } from './services/returns.mjs';
 import { handleInventory } from './services/inventory.mjs';
+import { handleProducts } from './services/products.mjs';
 import { handleNotifications } from './services/notifications.mjs';
 import { handleRequests } from './services/whatsapp.mjs';
 import { handleExport } from './services/exports.mjs';
@@ -28,6 +29,7 @@ const handlers = {
   stops: handleStops,
   returns: handleReturns,
   inventory: handleInventory,
+  products: handleProducts,
   notifications: handleNotifications,
   requests: handleRequests,
 };

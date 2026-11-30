@@ -126,6 +126,7 @@ async function initialize(db, { memory, password, url }) {
     'sprint2-avisos.sql',
     'sprint3-cuadratura.sql',
     'sprint4-planificacion.sql',
+    'sprint5-formatos.sql',
   ]) {
     await db.exec(await readFile(root + '/database/' + file, 'utf8'));
   }

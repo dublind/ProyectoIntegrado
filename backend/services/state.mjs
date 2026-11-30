@@ -1,12 +1,18 @@
 ﻿import { rows } from '../shared/database.mjs';
 import { listOrders } from './orders.mjs';
 import { ageReturns } from './returns.mjs';
+import { listProducts } from './products.mjs';
 
 // Turnos visibles: los abiertos y los de ayer en adelante (margen por la hora del servidor en UTC)
 const TURNS_QUERY = `
   SELECT t.*, v.patente, v.modelo, v.capacidad,
          COALESCE(c.llenos, 0)::INT AS llenos_a_bordo,
-         COALESCE(c.vacios, 0)::INT AS vacios_a_bordo
+         COALESCE(c.vacios, 0)::INT AS vacios_a_bordo,
+         COALESCE((
+           SELECT SUM((cp.llenos + cp.vacios) * pr.cupos)
+           FROM v_carga_turno_producto cp JOIN producto pr USING (id_producto)
+           WHERE cp.turno_id = t.id
+         ), 0) AS cupos_a_bordo
   FROM turno t
   LEFT JOIN vehiculo v ON v.id = t.vehiculo_id
   LEFT JOIN v_carga_turno c ON c.turno_id = t.id
@@ -21,7 +27,7 @@ async function listStops(db, turnIds) {
             d.latitud, d.longitud, p.id_cliente, p.tipo_producto, p.autorizacion,
             p.tipo, p.cantidad AS cantidad_pedido, p.entregados AS entregados_pedido,
             p.fecha_creacion, p.precio_unitario, p.recargo, p.medio_preferido,
-            p.id_direccion_entrega,
+            p.id_direccion_entrega, p.id_producto, pr.litros, pr.cupos,
             (
               SELECT COALESCE(SUM(r.cantidad), 0)
               FROM retorno_pendiente r
@@ -32,6 +38,7 @@ async function listStops(db, turnIds) {
      JOIN pedido p ON p.id_pedido = pa.pedido_id
      JOIN cliente c ON c.id_cliente = p.id_cliente
      JOIN direccion d ON d.id_direccion = p.id_direccion_entrega
+     LEFT JOIN producto pr ON pr.id_producto = p.id_producto
      WHERE pa.turno_id = ANY($1::INT[])
      ORDER BY pa.turno_id, pa.orden NULLS LAST, d.latitud NULLS LAST, d.longitud NULLS LAST, pa.id`,
     [turnIds],
@@ -82,6 +89,8 @@ export async function getState(db, user) {
       pedidos: [],
       pagos: [],
       inventario: [],
+      productos: await listProducts(db),
+      stockFormatos: [],
       retornos: pendingReturns.filter((pendingReturn) =>
         routeClients.has(pendingReturn.cliente_id),
       ),
@@ -122,14 +131,20 @@ export async function getState(db, user) {
   // Saldos por ubicación y condición: disponibles, en furgones, rotos y bajas por separado
   const balances = await rows(
     db,
-    `SELECT u.codigo, s.condicion, SUM(s.saldo)::INTEGER AS saldo
+    `SELECT u.codigo, s.condicion, s.id_producto, SUM(s.saldo)::INTEGER AS saldo
      FROM v_saldo_inventario s JOIN ubicacion u USING (id_ubicacion)
-     GROUP BY u.codigo, s.condicion`,
+     GROUP BY u.codigo, s.condicion, s.id_producto`,
   );
-  const balance = (codigo, condicion) =>
+  const balance = (codigo, condicion, productId = null) =>
     balances
-      .filter((b) => b.codigo === codigo && (!condicion || b.condicion === condicion))
+      .filter(
+        (b) =>
+          b.codigo === codigo &&
+          (!condicion || b.condicion === condicion) &&
+          (productId === null || b.id_producto === productId),
+      )
       .reduce((n, b) => n + Number(b.saldo), 0);
+  const products = await listProducts(db);
 
   return {
     user,
@@ -154,6 +169,17 @@ export async function getState(db, user) {
       transitoVacios: balance('TRANSITO', 'VACIO'),
       bajas: balance('EXTERNO', 'ROTO'),
     },
+    productos: products,
+    // Stock físico por formato (20 L y 10 L no se mezclan)
+    stockFormatos: products.map((p) => ({
+      id_producto: p.id_producto,
+      llenosBodega: balance('BODEGA', 'LLENO', p.id_producto),
+      vaciosBodega: balance('BODEGA', 'VACIO', p.id_producto),
+      rotosBodega:
+        balance('BODEGA', 'ROTO', p.id_producto) + balance('ROTOS', 'ROTO', p.id_producto),
+      transitoLlenos: balance('TRANSITO', 'LLENO', p.id_producto),
+      transitoVacios: balance('TRANSITO', 'VACIO', p.id_producto),
+    })),
     retornos: pendingReturns,
     historialRetornos: await rows(
       db,

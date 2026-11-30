@@ -37,18 +37,39 @@ export async function unresolvedStop(db, orderId) {
   )[0];
 }
 
-// Cupo comprometido del turno (las paradas reprogramadas ya no ocupan el furgón)
+// Cupos comprometidos del turno según el formato de cada parada (un bidón de 20 L = 1 cupo);
+// las paradas reprogramadas ya no ocupan el furgón
 export async function turnLoad(db, turnId) {
   return Number(
     (
       await one(
         db,
-        "SELECT COALESCE(SUM(cantidad),0) AS n FROM parada WHERE turno_id=$1 AND estado <> 'reprogramada'",
+        "SELECT COALESCE(SUM(cupos),0) AS n FROM v_parada_cupos WHERE turno_id=$1 AND estado <> 'reprogramada'",
         [turnId],
       )
     ).n,
   );
 }
+
+// Llenos de un formato ya comprometidos en el turno (para no planificar más de lo que hay en bodega)
+export async function turnUnits(db, turnId, productId) {
+  return Number(
+    (
+      await one(
+        db,
+        "SELECT COALESCE(SUM(cantidad),0) AS n FROM v_parada_cupos WHERE turno_id=$1 AND estado <> 'reprogramada' AND id_producto=$2",
+        [turnId, productId],
+      )
+    ).n,
+  );
+}
+
+// Cupos que ocupa una cantidad del pedido en el furgón (un retiro cuenta un cupo por envase)
+export const spaceFor = (order, cantidad) =>
+  order.tipo === 'retiro' ? cantidad : cantidad * Number(order.cupos ?? 1);
+
+// Cupos con decimales solo cuando hace falta (12,5)
+export const cuposText = (n) => String(Math.round(n * 100) / 100).replace('.', ',');
 
 // El chofer del turno o el administrativo/administrador pueden operar la ruta
 export function permitTurnActor(user, turn) {
@@ -158,8 +179,8 @@ export async function planOrder(db, user, id, body) {
 
   const load = turn ? await turnLoad(db, turn.id) : 0;
   fail(
-    load + remaining > vehicle.capacidad,
-    `${name} ya lleva ${load}/${vehicle.capacidad} el ${shortDate(fecha)}: no caben ${remaining} más.`,
+    load + spaceFor(order, remaining) > vehicle.capacidad,
+    `${name} ya lleva ${cuposText(load)}/${vehicle.capacidad} cupos el ${shortDate(fecha)}: no caben ${remaining} ${order.tipo === 'retiro' ? 'envases' : `bidones de ${order.litros} L`} más.`,
     409,
   );
 

@@ -2,6 +2,7 @@ import { fail, permit } from '../shared/errors.mjs';
 import { integer, text } from '../shared/validation.mjs';
 import { one, rows } from '../shared/database.mjs';
 import { audit } from '../shared/audit.mjs';
+import { cuposText } from './planning.mjs';
 
 export async function handleVehicles(db, user, method, id, action, body) {
   permit(user, 'administrador', 'administrativo');
@@ -28,16 +29,16 @@ export async function handleVehicles(db, user, method, id, action, body) {
     const used = (
       await rows(
         db,
-        `SELECT t.fecha, COALESCE(SUM(pa.cantidad),0)::INT AS n
-         FROM turno t LEFT JOIN parada pa ON pa.turno_id=t.id AND pa.estado <> 'reprogramada'
+        `SELECT t.fecha, COALESCE(SUM(pa.cupos),0) AS n
+         FROM turno t LEFT JOIN v_parada_cupos pa ON pa.turno_id=t.id AND pa.estado <> 'reprogramada'
          WHERE t.vehiculo_id=$1 AND t.estado <> 'finalizado'
          GROUP BY t.id, t.fecha ORDER BY n DESC LIMIT 1`,
         [id],
       )
     )[0];
     fail(
-      used && capacity < used.n,
-      `Capacidad inferior a la carga asignada (${used?.n} bidones planificados)`,
+      used && capacity < Number(used.n),
+      `Capacidad inferior a la carga asignada (${cuposText(Number(used?.n))} cupos planificados)`,
       409,
     );
   }

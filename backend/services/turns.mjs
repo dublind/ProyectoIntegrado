@@ -5,7 +5,7 @@ import { audit, changeState } from '../shared/audit.mjs';
 import { getOrder, enqueueOrder, isPaid } from './orders.mjs';
 import { getBalance, move } from './inventory.mjs';
 import { notifyDispatch } from './notifications.mjs';
-import { permitTurnActor, saveRoute, turnLoad } from './planning.mjs';
+import { permitTurnActor, saveRoute, turnLoad, spaceFor, cuposText } from './planning.mjs';
 
 export async function handleTurns(db, user, method, id, action, body) {
   if (method === 'POST' && !id && !action) {
@@ -104,18 +104,34 @@ async function startTurn(db, user, id, turn) {
     id,
   ]);
   fail(!stops.length, 'No hay pedidos en el turno');
-  fail(
-    stops.reduce((n, stop) => n + stop.cantidad, 0) > vehicle.capacidad,
-    'Capacidad insuficiente',
-    409,
-  );
   const orders = new Map();
   for (const stop of stops) orders.set(stop.pedido_id, await getOrder(db, stop.pedido_id));
-  const full = stops
-    .filter((stop) => orders.get(stop.pedido_id).tipo !== 'retiro')
-    .reduce((n, stop) => n + stop.cantidad, 0);
-  const available = await getBalance(db, 'BODEGA', 'LLENO');
-  fail(full > available, `Faltan llenos en bodega: se necesitan ${full} y hay ${available}.`, 409);
+  // Capacidad en cupos: cada formato ocupa lo que indica el catálogo (20 L = 1 cupo)
+  const space = stops.reduce((n, stop) => n + spaceFor(orders.get(stop.pedido_id), stop.cantidad), 0);
+  fail(
+    space > vehicle.capacidad,
+    `Capacidad insuficiente: la carga ocupa ${cuposText(space)} cupos y el furgón tiene ${vehicle.capacidad}.`,
+    409,
+  );
+  // Llenos necesarios por formato contra lo disponible en bodega de ese formato
+  const needed = new Map();
+  for (const stop of stops) {
+    const order = orders.get(stop.pedido_id);
+    if (order.tipo === 'retiro') continue;
+    const item = needed.get(order.id_producto) ?? { litros: order.litros, n: 0 };
+    item.n += stop.cantidad;
+    needed.set(order.id_producto, item);
+  }
+  let full = 0;
+  for (const [productId, item] of needed) {
+    const available = await getBalance(db, 'BODEGA', 'LLENO', productId);
+    fail(
+      item.n > available,
+      `Faltan llenos de ${item.litros} L en bodega: se necesitan ${item.n} y hay ${available}.`,
+      409,
+    );
+    full += item.n;
+  }
   for (const stop of stops) {
     const currentOrder = orders.get(stop.pedido_id);
     const retrieval = currentOrder.tipo === 'retiro';
@@ -153,12 +169,23 @@ async function startTurn(db, user, id, turn) {
   return { ok: true };
 }
 
-// Lo que el turno lleva a bordo según sus movimientos
-async function onBoard(db, turnId, condition) {
-  const row = (
-    await rows(db, 'SELECT llenos, vacios FROM v_carga_turno WHERE turno_id=$1', [turnId])
-  )[0];
-  return Number(row?.[condition === 'LLENO' ? 'llenos' : 'vacios'] ?? 0);
+// Lo que hay que descargar al cierre, por formato y condición: lo que lleva el turno según sus
+// movimientos o, sin otra ruta abierta, todo lo que quede en tránsito
+async function toUnload(db, turnId, onlyThisTurn) {
+  return onlyThisTurn
+    ? rows(
+        db,
+        `SELECT id_producto, 'LLENO' AS condicion, llenos AS n FROM v_carga_turno_producto WHERE turno_id=$1
+         UNION ALL
+         SELECT id_producto, 'VACIO', vacios FROM v_carga_turno_producto WHERE turno_id=$1`,
+        [turnId],
+      )
+    : rows(
+        db,
+        `SELECT s.id_producto, s.condicion, s.saldo AS n
+         FROM v_saldo_inventario s JOIN ubicacion u USING (id_ubicacion)
+         WHERE u.codigo='TRANSITO' AND s.condicion IN ('LLENO','VACIO')`,
+      );
 }
 
 async function closeTurn(db, user, id, turn) {
@@ -187,25 +214,23 @@ async function closeTurn(db, user, id, turn) {
   const otherRoutes = (
     await rows(db, "SELECT 1 FROM turno WHERE estado='en_ruta' AND id<>$1", [id])
   ).length;
-  const unloaded = {};
-  for (const condition of ['LLENO', 'VACIO']) {
-    const n = otherRoutes
-      ? await onBoard(db, id, condition)
-      : await getBalance(db, 'TRANSITO', condition);
-    unloaded[condition] = Math.max(0, n);
-    if (n > 0) {
-      await move(db, user, {
-        tipo: 'TRASLADO',
-        cantidad: n,
-        origen: 'TRANSITO',
-        condicionOrigen: condition,
-        destino: 'BODEGA',
-        condicionDestino: condition,
-        turno: id,
-        observacion: 'Descarga y cuadratura al cierre',
-        evento: `cierre-${id}-${condition}`,
-      });
-    }
+  const unloaded = { LLENO: 0, VACIO: 0 };
+  for (const row of await toUnload(db, id, otherRoutes > 0)) {
+    const n = Number(row.n);
+    if (n <= 0) continue;
+    unloaded[row.condicion] += n;
+    await move(db, user, {
+      tipo: 'TRASLADO',
+      cantidad: n,
+      origen: 'TRANSITO',
+      condicionOrigen: row.condicion,
+      destino: 'BODEGA',
+      condicionDestino: row.condicion,
+      turno: id,
+      producto: row.id_producto,
+      observacion: 'Descarga y cuadratura al cierre',
+      evento: `cierre-${id}-${row.condicion}-${row.id_producto}`,
+    });
   }
   // Las ausencias no resueltas vuelven a "por planificar" con su pago original
   for (const stop of await rows(

@@ -133,11 +133,20 @@ async function collectReturn(db, user, id, body, pendingReturn) {
     fail(true, 'Cliente fuera de tu ruta', 403);
   }
   const vehicle = await one(db, 'SELECT * FROM vehiculo WHERE id=$1', [turn.vehiculo_id]);
-  const board = (
-    await rows(db, 'SELECT llenos, vacios FROM v_carga_turno WHERE turno_id=$1', [turn.id])
-  )[0];
+  // Cupos a bordo (llenos y vacíos de cada formato) más los envases que se suben
+  const board = await one(
+    db,
+    `SELECT COALESCE(SUM((c.llenos + c.vacios) * pr.cupos), 0) AS cupos
+     FROM v_carga_turno_producto c JOIN producto pr USING (id_producto) WHERE c.turno_id=$1`,
+    [turn.id],
+  );
+  const returned = await one(
+    db,
+    'SELECT COALESCE(pr.cupos, 1) AS cupos FROM pedido p LEFT JOIN producto pr USING (id_producto) WHERE p.id_pedido=$1',
+    [pendingReturn.pedido_id],
+  );
   fail(
-    Number(board?.llenos ?? 0) + Number(board?.vacios ?? 0) + cantidadRetirada > vehicle.capacidad,
+    Number(board.cupos) + cantidadRetirada * Number(returned.cupos) > vehicle.capacidad,
     'Retiro excede la capacidad del vehículo; coordina con administración',
     409,
   );
