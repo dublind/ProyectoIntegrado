@@ -93,9 +93,24 @@
           </div>
         </div>
 
+        <!-- Formato del bidón: precio y nombre vienen del catálogo del servidor -->
+        <fieldset class="formato-grupo">
+          <legend>Formato</legend>
+          <div class="formato-opciones">
+            <label v-for="f in formatos" :key="f.id" :class="['formato-opcion', { activo: form.productoId === f.id }]">
+              <input v-model="form.productoId" type="radio" name="np-formato" :value="f.id" />
+              <span class="formato-litros">{{ f.litros }} L</span>
+              <span class="formato-precio font-mono">{{ formatCLP(f.precio) }}</span>
+            </label>
+          </div>
+          <span v-if="!formatos.length" class="field-error" role="alert">
+            <CircleAlert :size="14" /> No hay formatos a la venta. Revisa el inventario.
+          </span>
+        </fieldset>
+
         <div class="form-row">
           <div :class="['form-group', { 'has-error': errores.cantidadBidones }]">
-            <label for="np-cantidad">Cantidad de bidones (20L)</label>
+            <label for="np-cantidad">Cantidad de bidones ({{ formatoElegido?.litros ?? 20 }} L)</label>
             <input id="np-cantidad" v-model.number="form.cantidadBidones" type="number" min="1" max="50"
               :aria-invalid="!!errores.cantidadBidones"
               :aria-describedby="errores.cantidadBidones ? 'np-cantidad-error' : undefined"
@@ -115,7 +130,7 @@
 
         <div class="form-summary">
           <div class="summary-line">
-            <span>{{ Number(form.cantidadBidones) || 0 }} bidón(es) × $3.500</span>
+            <span>{{ Number(form.cantidadBidones) || 0 }} bidón(es) de {{ formatoElegido?.litros ?? 20 }} L × {{ formatCLP(precioUnitario) }}</span>
             <span class="font-mono">{{ formatCLP(subtotal) }}</span>
           </div>
           <div class="summary-line">
@@ -140,7 +155,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref } from 'vue';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { AlertTriangle, Ban, CircleAlert } from 'lucide-vue-next';
 import { appStore } from '../store/useAppStore';
 import { notificar } from '../store/useToast';
@@ -162,12 +177,22 @@ const form = reactive({
   direccion: '',
   comuna: 'Providencia',
   cantidadBidones: 2,
-  tipoProducto: 'Agua Purificada 20L Sellada',
+  productoId: '',
   medioPago: 'webpay' as 'webpay' | 'transferencia'
 });
 const errores = reactive<ErroresPedido>({});
 
-const subtotal = computed(() => (Number(form.cantidadBidones) || 0) * 3500);
+// Formatos a la venta; por omisión el de 20 L (o el primero disponible)
+const formatos = computed(() => appStore.formatosActivos.value);
+const formatoPorOmision = () => (formatos.value.find(f => f.litros === 20) ?? formatos.value[0])?.id ?? '';
+form.productoId = formatoPorOmision();
+watch(formatos, () => {
+  if (!formatos.value.some(f => f.id === form.productoId)) form.productoId = formatoPorOmision();
+});
+const formatoElegido = computed(() => formatos.value.find(f => f.id === form.productoId));
+// Referencial: el servidor fija el precio final desde su catálogo
+const precioUnitario = computed(() => formatoElegido.value?.precio ?? 0);
+const subtotal = computed(() => (Number(form.cantidadBidones) || 0) * precioUnitario.value);
 const recargo = computed(() => recargoDelivery(form.comuna));
 
 const deudaCliente = computed(() => (form.clienteId ? appStore.retirosPendientesCliente(form.clienteId) : 0));
@@ -214,7 +239,9 @@ function onClienteSeleccionado() {
   form.comuna = buscarComuna(cli.comuna)?.nombre ?? '';
   if (cli.ultimoPedido) {
     form.cantidadBidones = cli.ultimoPedido.cantidadBidones;
-    form.tipoProducto = cli.ultimoPedido.tipoProducto;
+    // Repite el formato del último pedido si sigue a la venta
+    const ultimo = cli.ultimoPedido.productoId;
+    if (ultimo && formatos.value.some(f => f.id === ultimo)) form.productoId = ultimo;
   }
   (Object.keys(errores) as (keyof DatosPedidoForm)[]).forEach(k => (errores[k] = undefined));
 }
@@ -236,7 +263,7 @@ async function guardar() {
     return;
   }
 
-  if (guardando.value) return;
+  if (guardando.value || !form.productoId) return;
   guardando.value = true;
   try {
     const pedido = await appStore.crearPedido({
@@ -246,7 +273,7 @@ async function guardar() {
       direccion: form.direccion,
       comuna: form.comuna,
       cantidadBidones: form.cantidadBidones,
-      tipoProducto: form.tipoProducto,
+      productoId: form.productoId,
       medioPago: form.medioPago
     });
     if (pedido.requiereAutorizacion) {
@@ -329,6 +356,73 @@ async function guardar() {
   color: var(--zun-negro);
   font-family: var(--font-mono);
   font-weight: 800;
+}
+
+.formato-grupo {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.formato-grupo legend {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--zun-gris-dark);
+  margin-bottom: 8px;
+}
+
+.formato-opciones {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+
+.formato-opcion {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  border: 1px solid var(--zun-border);
+  border-radius: var(--radius-sm);
+  background: var(--zun-blanco);
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.formato-opcion input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.formato-opcion:hover {
+  border-color: var(--acento);
+}
+
+.formato-opcion:has(input:focus-visible) {
+  outline: 2px solid var(--acento);
+  outline-offset: 2px;
+}
+
+.formato-opcion.activo {
+  border-color: var(--acento);
+  background: var(--acento-suave);
+}
+
+.formato-litros {
+  font-weight: 800;
+  font-size: 1.05rem;
+  color: var(--zun-negro);
+}
+
+.formato-precio {
+  font-size: 0.85rem;
+  color: var(--zun-gris);
 }
 
 @media (max-width: 640px) {

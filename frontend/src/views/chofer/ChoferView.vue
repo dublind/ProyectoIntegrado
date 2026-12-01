@@ -52,6 +52,9 @@
             <span class="load-num">{{ llenosACargar }}</span>
             <span class="load-lbl">botellones llenos<br />para {{ paradas.length }} paradas</span>
           </div>
+          <div v-if="cargaPorFormato.length > 1" class="load-formats">
+            <span v-for="f in cargaPorFormato" :key="f.litros">{{ f.cantidad }} de {{ f.litros }} L</span>
+          </div>
           <p v-if="infoRuta" class="route-info"><Route :size="14" /> {{ infoRuta }}</p>
         </section>
 
@@ -61,7 +64,7 @@
             <li v-for="(p, idx) in paradas" :key="p.id">
               <span class="seq">{{ idx + 1 }}</span>
               <span class="load-name">{{ p.clienteNombre }}<small>{{ p.tipo === 'retiro' ? `Solo retiro · ${p.comuna}` : p.comuna }}</small></span>
-              <span :class="['qty', { 'qty-retiro': p.tipo === 'retiro' }]">{{ p.tipo === 'retiro' ? `↺${p.retiroEnvases}` : p.cantidadBidones }}</span>
+              <span :class="['qty', { 'qty-retiro': p.tipo === 'retiro' }]">{{ p.tipo === 'retiro' ? `↺${p.retiroEnvases}` : `${p.cantidadBidones} × ${p.litros} L` }}</span>
             </li>
           </ol>
           <p v-if="retirosTotales > 0" class="note note-warn">
@@ -125,7 +128,7 @@
             <div v-if="!esRetiro(siguiente)" :class="['confirm-card', { ok: entregaConfirmada }]">
               <span class="cc-label">Entregué llenos</span>
               <span class="cc-num">{{ siguiente.cantidadBidones }}</span>
-              <small class="cc-sub">{{ siguiente.tipoProducto.replace('Agua Purificada ', '') }}</small>
+              <small class="cc-sub">Bidón de {{ siguiente.litros }} L</small>
               <button class="cc-btn" :aria-pressed="entregaConfirmada" @click="entregaConfirmada = !entregaConfirmada">
                 <Check v-if="entregaConfirmada" :size="16" /> {{ entregaConfirmada ? `Entregué ${siguiente.cantidadBidones}` : 'Confirmar entrega' }}
               </button>
@@ -362,6 +365,13 @@ const ausentes = computed(() => paradas.value.filter(p => p.estado === 'ausente'
 const completadas = computed(() => paradas.value.filter(p => p.estado === 'entregado' || p.estado === 'parcial'));
 
 const llenosACargar = computed(() => paradas.value.reduce((acc, p) => acc + p.cantidadBidones, 0));
+// Con dos formatos en la ruta, el chofer ve cuántos cargar de cada uno (20 L primero)
+const cargaPorFormato = computed(() => {
+  const porLitros = new Map<number, number>();
+  paradas.value.filter(p => p.tipo !== 'retiro' && p.cantidadBidones > 0)
+    .forEach(p => porLitros.set(p.litros, (porLitros.get(p.litros) ?? 0) + p.cantidadBidones));
+  return [...porLitros].sort((a, b) => b[0] - a[0]).map(([litros, cantidad]) => ({ litros, cantidad }));
+});
 const retirosTotales = computed(() => {
   const clientes = new Set(paradas.value.map(p => p.clienteId));
   return [...clientes].reduce((acc, id) => acc + appStore.retirosPendientesCliente(id), 0);
@@ -1462,5 +1472,19 @@ async function enviarNovedad() {
     border-radius: 28px;
     overflow: clip; /* clip (no hidden) para no romper la barra sticky */
   }
+}
+.load-formats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.load-formats span {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  font-size: 0.82rem;
+  font-weight: 600;
 }
 </style>

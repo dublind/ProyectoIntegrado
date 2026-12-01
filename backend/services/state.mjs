@@ -179,6 +179,7 @@ export async function getState(db, user) {
         balance('BODEGA', 'ROTO', p.id_producto) + balance('ROTOS', 'ROTO', p.id_producto),
       transitoLlenos: balance('TRANSITO', 'LLENO', p.id_producto),
       transitoVacios: balance('TRANSITO', 'VACIO', p.id_producto),
+      rotosEnBodegaDeRotos: balance('ROTOS', 'ROTO', p.id_producto),
     })),
     retornos: pendingReturns,
     historialRetornos: await rows(

@@ -177,8 +177,58 @@ describe('Inventario, rotos y cuadratura', () => {
   });
 });
 
+describe('Formatos de bidón (20 L y 10 L)', () => {
+  const productos = [
+    { id_producto: 1, codigo: 'BIDON', nombre: 'Bidón 20 L', litros: 20, precio: '3500.00', cupos: '1.00', activo: true },
+    { id_producto: 2, codigo: 'BIDON_10', nombre: 'Bidón 10 L', litros: 10, precio: '2000.00', cupos: '0.50', activo: true }
+  ];
+
+  it('cada pedido lleva su formato, precio y cupos; el cliente recuerda el formato del último pedido', () => {
+    const e = mapearEstado(api({
+      productos,
+      pedidos: [pedido(1, { id_producto: 2, litros: 10, cupos: '0.50', precio_unitario: '2000.00', tipo_producto: 'Bidón 10 L', cantidad: 4 })]
+    }), HOY);
+    const p = e.pedidos[0];
+    expect(p.litros).toBe(10);
+    expect(p.cupos).toBe(0.5);
+    expect(p.productoId).toBe('2');
+    expect(p.total).toBe(8000);
+    expect(e.clientes[0].ultimoPedido?.productoId).toBe('2');
+    expect(e.productos.map(x => [x.litros, x.precio, x.cupos])).toEqual([[20, 3500, 1], [10, 2000, 0.5]]);
+  });
+
+  it('pedidos sin formato del servidor se muestran como 20 L de un cupo', () => {
+    const p = mapearEstado(api({ pedidos: [pedido(1)] }), HOY).pedidos[0];
+    expect([p.litros, p.cupos]).toEqual([20, 1]);
+  });
+
+  it('stock y cupos a bordo por formato', () => {
+    const e = mapearEstado(api({
+      productos,
+      stockFormatos: [{ id_producto: 2, llenosBodega: 30, vaciosBodega: 4, rotosBodega: 1, rotosEnBodegaDeRotos: 1, transitoLlenos: 6, transitoVacios: 0 }],
+      turnos: [turno(1, 'en_ruta', { llenos_a_bordo: 6, cupos_a_bordo: '3.00' })]
+    }), HOY);
+    expect(e.stockFormatos[0]).toMatchObject({ productoId: '2', llenosBodega: 30, rotosEnBodegaDeRotos: 1 });
+    expect(e.turnos[0].cuposABordo).toBe(3);
+  });
+});
+
 describe('Acciones del panel llaman a la API', () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it('embotellación y cambio de precio van por formato', async () => {
+    const llamadas: { url: string; method: string; body: unknown }[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      llamadas.push({ url, method: init.method ?? 'GET', body: init.body ? JSON.parse(String(init.body)) : undefined });
+      const datos = url.endsWith('/state') ? api() : { ok: true };
+      return { ok: true, status: 200, json: async () => datos } as Response;
+    }));
+    const { appStore } = await import('./useAppStore');
+    await appStore.sanitizarYRecargar(5, '2');
+    expect(llamadas[0]).toMatchObject({ url: '/api/inventory/0/fill', method: 'POST', body: { cantidad: 5, id_producto: 2 } });
+    await appStore.actualizarFormato('2', { precio: 2200, cupos: 0.5 });
+    expect(llamadas.find(l => l.url === '/api/products/2')).toEqual({ url: '/api/products/2', method: 'PATCH', body: { precio: 2200, cupos: 0.5 } });
+  });
 
   it('planificar envía furgón y día al endpoint del pedido y rechaza días pasados', async () => {
     const llamadas: { url: string; method: string; body: unknown }[] = [];

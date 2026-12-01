@@ -15,7 +15,7 @@
       <span v-if="rotos" class="aviso" title="Botellón roto en el trayecto: pasó a la bodega de rotos">
         <i class="dot dot-rotos"></i>{{ rotos }} roto{{ rotos === 1 ? '' : 's' }}
       </span>
-      <span v-if="capacidad" class="carga-libre">{{ libres }} libres</span>
+      <span v-if="capacidad" class="carga-libre">{{ libres }} cupos libres</span>
     </div>
   </div>
 </template>
@@ -33,21 +33,26 @@ const props = withDefaults(defineProps<{
   vacios: number;
   noDevueltos?: number;
   rotos?: number;
-  capacidad?: number;
+  capacidad?: number; // en cupos del furgón
+  cupos?: number; // cupos que ocupan llenos y vacíos a bordo (un bidón de 10 L ocupa menos que uno de 20 L)
 }>(), { noDevueltos: 0, rotos: 0 });
 
 const ocupado = computed(() => props.llenos + props.vacios + props.noDevueltos + props.rotos);
-const libres = computed(() => Math.max(0, (props.capacidad ?? 0) - ocupado.value));
+// Cupos promedio por envase a bordo: convierte las cantidades al espacio real del furgón
+const escala = computed(() => (props.cupos !== undefined && props.llenos + props.vacios > 0
+  ? props.cupos / (props.llenos + props.vacios) : 1));
+const ocupadoCupos = computed(() => ocupado.value * escala.value);
+const libres = computed(() => Math.max(0, Math.floor((props.capacidad ?? 0) - ocupadoCupos.value)));
 const descripcion = computed(() => [
   `${props.llenos} llenos`, `${props.vacios} vacíos`,
   props.noDevueltos ? `${props.noDevueltos} no devueltos` : '',
   props.rotos ? `${props.rotos} rotos` : '',
-  props.capacidad ? `${libres.value} libres de ${props.capacidad}` : ''
+  props.capacidad ? `${libres.value} cupos libres de ${props.capacidad}` : ''
 ].filter(Boolean).join(', '));
 
 function pct(n: number) {
-  const base = Math.max(props.capacidad ?? 0, ocupado.value, 1);
-  return Math.min(100, (n / base) * 100);
+  const base = Math.max(props.capacidad ?? 0, ocupadoCupos.value, 1);
+  return Math.min(100, ((n * escala.value) / base) * 100);
 }
 </script>
 

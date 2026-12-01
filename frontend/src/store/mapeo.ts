@@ -1,6 +1,6 @@
 import type {
-  Actividad, Cliente, CuentaBancaria, EstadoPedido, InventarioBodega, NotificacionInterna, Pedido,
-  RegistroEnvase, RegistroRotura, TurnoDespacho, Vehiculo
+  Actividad, Cliente, CuentaBancaria, EstadoPedido, InventarioBodega, NotificacionInterna, Pedido, Producto,
+  RegistroEnvase, RegistroRotura, StockFormato, TurnoDespacho, Vehiculo
 } from '../types';
 import type { Row } from '../services/api';
 import { geocodificarSimulado } from '../utils/geo';
@@ -31,6 +31,8 @@ export interface EstadoUI {
   actividad: Actividad[];
   inconsistencias: Row[];
   rotosEnBodegaDeRotos: number;
+  productos: Producto[];
+  stockFormatos: StockFormato[];
 }
 
 const num = (v: unknown) => Number(v ?? 0) || 0;
@@ -121,7 +123,8 @@ function textoActividad(a: Row, pedidos: Map<number, Row>): { texto: string; tip
     case 'Programar retiro': return { texto: `Retiro de ${num(d.cantidad)} envase(s) queda por planificar.`, tipo: 'info' };
     case 'Movimiento de inventario': return { texto: a.entidad === 'fill' ? `Embotellados ${num(d.cantidad)} vacíos.` : a.entidad === 'writeoff' ? `Baja física de ${num(d.cantidad)} roto(s).` : `Ingreso de ${num(d.cantidad)} envases.`, tipo: 'info' };
     case 'Baja de no retornados': return { texto: `Baja por no retorno de ${num(d.cantidad)} envase(s).`, tipo: 'alerta' };
-    case 'Guardar vehículo': return { texto: `Capacidad diaria actualizada: ${num(d.capacidad)} bidones.`, tipo: 'info' };
+    case 'Guardar vehículo': return { texto: `Capacidad diaria actualizada: ${num(d.capacidad)} cupos.`, tipo: 'info' };
+    case 'Actualizar formato': return { texto: `Formato actualizado: precio ${num(d.precio).toLocaleString('es-CL')} y ${String(num(d.cupos)).replace('.', ',')} cupo(s) por bidón.`, tipo: 'info' };
     case 'Autorizar pedido': return { texto: `${pedido(a.entidad)} autorizado ${d.decision === 'SIN_RETORNO' ? 'sin retorno' : 'con retorno'}.`, tipo: 'info' };
     default: return null; // registros técnicos (revisión de plazos, guardar cliente o dirección...)
   }
@@ -169,7 +172,12 @@ export function mapearEstado(api: Row, hoy = hoyISO()): EstadoUI {
       coords: d ? coordenadas(d, direccion, comuna) : undefined,
       deudaEnvases: deuda.get(Number(c.id_cliente)) ?? 0,
       notaNoRetornados: c.nota_no_retornados ?? undefined,
-      ultimoPedido: u ? { cantidadBidones: num(u.cantidad), tipoProducto: u.tipo_producto, fecha: fechaLocal(u.fecha_creacion).slice(0, 10) } : undefined
+      ultimoPedido: u ? {
+        cantidadBidones: num(u.cantidad),
+        tipoProducto: u.tipo_producto,
+        productoId: u.id_producto ? String(u.id_producto) : undefined,
+        fecha: fechaLocal(u.fecha_creacion).slice(0, 10)
+      } : undefined
     };
   });
 
@@ -194,7 +202,10 @@ export function mapearEstado(api: Row, hoy = hoyISO()): EstadoUI {
       coords: coordenadas(o, direccion, o.comuna ?? ''),
       cantidadBidones: o.tipo === 'retiro' ? 0 : num(o.cantidad ?? o.cantidad_pedido),
       retiroEnvases: o.tipo === 'retiro' ? num(o.cantidad ?? o.cantidad_pedido) : undefined,
-      tipoProducto: o.tipo_producto ?? 'Agua Purificada 20L',
+      tipoProducto: o.tipo_producto ?? `Bidón ${num(o.litros) || 20} L`,
+      productoId: o.id_producto ? String(o.id_producto) : undefined,
+      litros: num(o.litros) || 20,
+      cupos: num(o.cupos) || 1,
       precioUnitario: o.tipo === 'retiro' ? 0 : num(o.precio_unitario),
       recargoDelivery: num(o.recargo),
       total: montoPedido({ ...o, cantidad: o.cantidad ?? o.cantidad_pedido }),
@@ -304,6 +315,7 @@ export function mapearEstado(api: Row, hoy = hoyISO()): EstadoUI {
     const ordenGuardado = conOrden.length > 0 && conOrden.every(s => s.orden !== null && s.orden !== undefined);
     const llenos = num(t.llenos_a_bordo);
     const vacios = num(t.vacios_a_bordo);
+    const cupos = num(t.cupos_a_bordo);
     return {
       id,
       fecha: soloFecha(t.fecha),
@@ -317,6 +329,7 @@ export function mapearEstado(api: Row, hoy = hoyISO()): EstadoUI {
       botellonesCargados: llenos + vacios,
       llenosABordo: llenos,
       vaciosABordo: vacios,
+      cuposABordo: cupos,
       estado: t.estado,
       ordenParadas: ordenGuardado ? vistas.map(p => p.id) : undefined,
       rutaKm: t.ruta_km === null || t.ruta_km === undefined ? undefined : Number(t.ruta_km),
@@ -373,7 +386,8 @@ export function mapearEstado(api: Row, hoy = hoyISO()): EstadoUI {
       pedidoId: r.pedido_id ? String(r.pedido_id) : '',
       codigoPedido: r.pedido_id ? codigoPedido(r.pedido_id, o?.tipo) : '—',
       clienteNombre: o?.nombre ?? '',
-      producto: o?.tipo_producto ?? 'Bidón 20L',
+      producto: o?.tipo_producto ?? 'Bidón',
+      productoId: o?.id_producto ? String(o.id_producto) : undefined,
       cantidad: num(r.cantidad),
       detalle: r.detalle,
       fecha: fechaLocal(r.fecha),
@@ -386,7 +400,7 @@ export function mapearEstado(api: Row, hoy = hoyISO()): EstadoUI {
   if (sinDetalle > 0) {
     roturasBodega.push({
       id: 'rot-previos', pedidoId: '', codigoPedido: 'Registro previo', clienteNombre: 'Sin detalle disponible',
-      producto: 'Bidón 20L', cantidad: sinDetalle, detalle: 'Rotos en bodega sin reporte individual.', fecha: '', estado: 'pendiente_baja'
+      producto: 'Bidón', cantidad: sinDetalle, detalle: 'Rotos en bodega sin reporte individual.', fecha: '', estado: 'pendiente_baja'
     });
   }
 
@@ -422,10 +436,31 @@ export function mapearEstado(api: Row, hoy = hoyISO()): EstadoUI {
     activa: !!c.activa
   }));
 
+  // ---------------------------------------------------------------- Formatos (20 L y 10 L)
+  const productos: Producto[] = (api.productos ?? []).map((p: Row) => ({
+    id: String(p.id_producto),
+    codigo: p.codigo,
+    nombre: p.nombre,
+    litros: num(p.litros),
+    precio: num(p.precio),
+    cupos: num(p.cupos),
+    activo: p.activo !== false
+  }));
+  const stockFormatos: StockFormato[] = (api.stockFormatos ?? []).map((f: Row) => ({
+    productoId: String(f.id_producto),
+    llenosBodega: num(f.llenosBodega),
+    vaciosBodega: num(f.vaciosBodega),
+    rotosBodega: num(f.rotosBodega),
+    rotosEnBodegaDeRotos: num(f.rotosEnBodegaDeRotos),
+    transitoLlenos: num(f.transitoLlenos),
+    transitoVacios: num(f.transitoVacios)
+  }));
+
   return {
     clientes, pedidos, vehiculos, cuentasBancarias, registrosEnvases, roturasBodega, notificacionesInternas,
     turnos, paradas, inventario, actividad, inconsistencias: api.inconsistencias ?? [],
-    rotosEnBodegaDeRotos: num(stock.rotosEnBodegaDeRotos)
+    rotosEnBodegaDeRotos: num(stock.rotosEnBodegaDeRotos),
+    productos, stockFormatos
   };
 }
 

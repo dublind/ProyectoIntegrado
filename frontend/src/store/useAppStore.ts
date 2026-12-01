@@ -25,15 +25,17 @@ export interface CargaFurgon {
   vacios: number; // vacíos recogidos
   noDevueltos: number; // vacíos que el cliente no entregó (pendientes de devolución)
   rotos: number; // botellones rotos informados en el trayecto
+  cupos: number; // espacio que ocupa lo que va a bordo (20 L = 1 cupo, 10 L según catálogo)
 }
 
 const INTERVALO_MS = 4000;
-const VACIA: CargaFurgon = { total: 0, llenos: 0, vacios: 0, noDevueltos: 0, rotos: 0 };
+const VACIA: CargaFurgon = { total: 0, llenos: 0, vacios: 0, noDevueltos: 0, rotos: 0, cupos: 0 };
 
 const nombreCorto = (v: Vehiculo) => v.modelo.replace(/\s*\(.*\)$/, '');
 const idNum = (id: string) => Number(id);
 const llenosDe = (p: Pedido) => (p.tipo === 'retiro' ? 0 : p.cantidadBidones);
-const cupoDe = (p: Pedido) => (p.tipo === 'retiro' ? p.retiroEnvases ?? 0 : p.cantidadBidones);
+// Cupos que ocupa la parada en el furgón: cada formato según el catálogo (un retiro, un cupo por envase)
+const cupoDe = (p: Pedido) => (p.tipo === 'retiro' ? p.retiroEnvases ?? 0 : p.cantidadBidones * (p.cupos || 1));
 const claveTexto = (t: string) => t.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/\s+/g, ' ').trim();
 const digitos = (t: string) => t.replace(/\D/g, '').replace(/^56/, '');
 
@@ -41,6 +43,7 @@ function estadoVacio(): EstadoUI {
   return {
     clientes: [], pedidos: [], vehiculos: [], cuentasBancarias: [], registrosEnvases: [], roturasBodega: [],
     notificacionesInternas: [], turnos: [], paradas: {}, actividad: [], inconsistencias: [], rotosEnBodegaDeRotos: 0,
+    productos: [], stockFormatos: [],
     inventario: { llenosCentral: 0, vaciosCentral: 0, enTransito: 0, pendientesDevolucion: 0, rotosBodega: 0, noRetornaron30d: 0, bajasDefinitivas60d: 0 }
   };
 }
@@ -190,6 +193,17 @@ class AppStore {
     return inv.llenosCentral + inv.vaciosCentral + inv.enTransito + inv.pendientesDevolucion + inv.rotosBodega;
   });
 
+  // Formatos a la venta (20 L primero) y stock físico de cada uno
+  formatosActivos = computed(() => this.state.productos.filter(p => p.activo));
+
+  producto(productoId?: string) {
+    return this.state.productos.find(p => p.id === productoId);
+  }
+
+  stockDe(productoId: string) {
+    return this.state.stockFormatos.find(s => s.productoId === productoId);
+  }
+
   vehiculo(vehiculoId: string) {
     return this.state.vehiculos.find(v => v.id === vehiculoId);
   }
@@ -226,7 +240,7 @@ class AppStore {
     const llenos = Math.max(0, (turno.llenosABordo ?? 0) - (rotos - clasificados));
     const vacios = turno.vaciosABordo ?? 0;
     const noDevueltos = paradas.reduce((acc, p) => acc + (p.envasesNoDevueltos ?? 0), 0);
-    return { total: llenos + vacios, llenos, vacios, noDevueltos, rotos };
+    return { total: llenos + vacios, llenos, vacios, noDevueltos, rotos, cupos: turno.cuposABordo ?? llenos + vacios };
   }
 
   turnosDeHoy = computed(() => {
@@ -242,7 +256,7 @@ class AppStore {
     const c = this.cargaDeTurno(t);
     return {
       total: acc.total + c.total, llenos: acc.llenos + c.llenos, vacios: acc.vacios + c.vacios,
-      noDevueltos: acc.noDevueltos + c.noDevueltos, rotos: acc.rotos + c.rotos
+      noDevueltos: acc.noDevueltos + c.noDevueltos, rotos: acc.rotos + c.rotos, cupos: acc.cupos + c.cupos
     };
   }, { ...VACIA }));
 
@@ -350,7 +364,7 @@ class AppStore {
     direccion: string;
     comuna: string;
     cantidadBidones: number;
-    tipoProducto: string;
+    productoId: string;
     medioPago: MedioPago;
   }): Promise<Pedido> {
     const telefono = normalizarTelefono(datos.telefono) ?? datos.telefono.trim();
@@ -376,7 +390,8 @@ class AppStore {
       id_cliente: clienteId,
       id_direccion: direccionId,
       cantidad: datos.cantidadBidones,
-      tipo_producto: datos.tipoProducto,
+      // El servidor fija nombre y precio del formato desde su catálogo
+      id_producto: idNum(datos.productoId),
       medio_preferido: datos.medioPago === 'webpay' ? 'WEBPAY' : 'TRANSFERENCIA',
       con_recargo: true
     });
@@ -460,8 +475,8 @@ class AppStore {
   }
 
   // Embotellación en planta: vacíos sanitizados pasan a llenos (solo administrador)
-  sanitizarYRecargar(cantidad = 20) {
-    return this.enviar('/inventory/0/fill', { cantidad, evento: event() });
+  sanitizarYRecargar(cantidad: number, productoId: string) {
+    return this.enviar('/inventory/0/fill', { cantidad, id_producto: idNum(productoId), evento: event() });
   }
 
   // El chofer informa la rotura; la oficina la clasifica a la bodega de rotos
@@ -470,12 +485,18 @@ class AppStore {
   }
 
   // Exclusivo administrador: baja física de rotos tras revisión y eliminación
-  autorizarBajaRotoAdmin(cantidad = 1) {
-    const origen = this.state.rotosEnBodegaDeRotos >= cantidad ? 'ROTOS' : 'BODEGA';
+  autorizarBajaRotoAdmin(productoId: string, cantidad = 1) {
+    const stock = this.stockDe(productoId);
+    const origen = (stock?.rotosEnBodegaDeRotos ?? 0) >= cantidad ? 'ROTOS' : 'BODEGA';
     return this.enviar('/inventory/0/writeoff', {
-      cantidad, origen, revisado: true, eliminado: true,
+      cantidad, origen, revisado: true, eliminado: true, id_producto: idNum(productoId),
       motivo: 'Inspección física y eliminación autorizadas por el administrador', evento: event()
     });
+  }
+
+  // Exclusivo administrador: precio de venta, cupos en el furgón y si el formato está a la venta
+  actualizarFormato(productoId: string, cambios: { precio?: number; cupos?: number; activo?: boolean }) {
+    return this.enviar(`/products/${productoId}`, cambios, 'PATCH');
   }
 
   // Exclusivo administrador: baja de envase no retornado tras 60 días (queda marca en ficha)

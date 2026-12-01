@@ -52,7 +52,7 @@
             </td>
             <td data-label="Bidones">
               <span v-if="p.tipo === 'retiro'" class="badge badge-alert">Retiro {{ p.retiroEnvases }} vacío(s)</span>
-              <span v-else class="badge badge-neutral">{{ p.cantidadBidones }} x 20L</span>
+              <span v-else class="badge badge-neutral">{{ p.cantidadBidones }} × {{ p.litros }} L</span>
             </td>
             <td data-label="Pago">
               <div class="cell-stack">
@@ -173,7 +173,8 @@
           <div class="detail-row"><strong>Teléfono:</strong> {{ pedidoDetalle.telefono }}</div>
           <div class="detail-row"><strong>Dirección:</strong> {{ pedidoDetalle.direccion }}, {{ pedidoDetalle.comuna }}
           </div>
-          <div class="detail-row"><strong>Cantidad:</strong> {{ pedidoDetalle.cantidadBidones }} botellones (20L)</div>
+          <div class="detail-row"><strong>Cantidad:</strong> {{ pedidoDetalle.cantidadBidones }} bidón(es) de {{ pedidoDetalle.litros }} L
+            · {{ formatCLP(pedidoDetalle.precioUnitario) }} c/u</div>
           <div class="detail-row" v-if="pedidoDetalle.cantidadEntregada !== undefined">
             <strong>Entregados:</strong> {{ pedidoDetalle.cantidadEntregada }}
             <span v-if="pedidoDetalle.envasesNoDevueltos"> · {{ pedidoDetalle.envasesNoDevueltos }} vacío(s) sin

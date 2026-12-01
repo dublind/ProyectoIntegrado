@@ -27,6 +27,7 @@ export interface Cliente {
   ultimoPedido?: {
     cantidadBidones: number;
     tipoProducto: string;
+    productoId?: string; // formato del último pedido (prellenado)
     fecha: string;
   };
 }
@@ -50,6 +51,9 @@ export interface Pedido {
   coords?: Coordenadas;
   cantidadBidones: number;
   tipoProducto: string;
+  productoId?: string; // formato del catálogo (un retiro no tiene formato)
+  litros: number; // 20 o 10
+  cupos: number; // cupos que ocupa cada bidón en el furgón (20 L = 1)
   precioUnitario: number;
   recargoDelivery?: number; // según el tramo de la comuna (tope $5.000)
   total: number; // bidones + recargo de delivery
@@ -84,6 +88,7 @@ export interface RegistroRotura {
   codigoPedido: string;
   clienteNombre: string;
   producto: string;
+  productoId?: string;
   cantidad: number;
   detalle: string;
   fecha: string;
@@ -139,6 +144,7 @@ export interface TurnoDespacho {
   botellonesCargados: number; // envases a bordo (llenos + vacíos intercambiados)
   llenosABordo?: number;
   vaciosABordo?: number;
+  cuposABordo?: number; // llenos y vacíos a bordo medidos en cupos del furgón
   estado: 'preparacion' | 'en_ruta' | 'finalizado';
   // Orden óptimo de paradas por tiempo de manejo (ids de pedido), calculado al planificar
   ordenParadas?: string[];
@@ -157,6 +163,28 @@ export interface CuentaBancaria {
   email: string;
   comprobantesProcesados: number; // sin uso: la rotación automática entre cuentas se eliminó
   activa: boolean;
+}
+
+// Formato de bidón a la venta (catálogo del servidor); precio y cupos los edita el administrador
+export interface Producto {
+  id: string;
+  codigo: string;
+  nombre: string;
+  litros: number;
+  precio: number;
+  cupos: number;
+  activo: boolean;
+}
+
+// Stock físico de un formato (20 L y 10 L no se mezclan)
+export interface StockFormato {
+  productoId: string;
+  llenosBodega: number;
+  vaciosBodega: number;
+  rotosBodega: number;
+  rotosEnBodegaDeRotos: number;
+  transitoLlenos: number;
+  transitoVacios: number;
 }
 
 export interface InventarioBodega {

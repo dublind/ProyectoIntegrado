@@ -1,7 +1,7 @@
 # Levantamiento: bidón de 10 litros
 
 **Tipo de cambio:** mantención perfectiva (mejora solicitada por el cliente). Se gestiona como solicitud de cambio según el plan de mantención de la EVA 4.
-**Estado:** borrador para validar con el cliente.
+**Estado:** fase 1 implementada (ver sección 8); precio y equivalencia del 10 L pendientes de validar con el cliente.
 **Fecha:** 30/11/2026
 
 ## 1. Necesidad
@@ -83,3 +83,23 @@ Supuestos hasta tener respuestas: retornable, precio configurable, un 10 L ocupa
 1. Enviar las preguntas de la sección 3 al cliente (responsable: PO).
 2. Registrar la solicitud como PBI en Azure DevOps con estos criterios de aceptación.
 3. Ajustar la propuesta con las respuestas y estimar en la planificación del sprint.
+
+## 8. Fase 1 implementada
+
+Supuestos usados mientras el cliente responde (el administrador los cambia en *Inventario → Stock por formato*, sin tocar código):
+
+- Bidón de 10 L a **$2.000** y **0,5 cupos** en el furgón (dos de 10 L ocupan el espacio de uno de 20 L).
+- Retornable, con el mismo ciclo que el de 20 L (pendiente de devolución, 30/60 días, rotos).
+- Un formato por pedido.
+
+| Capa | Cambio |
+| :--- | :--- |
+| Base de datos | `database/sprint5-formatos.sql`: el catálogo `producto` suma `litros`, `precio` y `cupos`; se agrega `BIDON_10`; `pedido.id_producto` (los pedidos anteriores quedan como 20 L); vistas `v_parada_cupos` y `v_carga_turno_producto`. |
+| API | `GET /api/products` y `PATCH /api/products/:id` (solo administrador: precio, cupos y venta activa). El pedido toma formato y precio del catálogo en el servidor. Cada movimiento de inventario lleva el formato de su pedido; la salida exige llenos del mismo formato; el cierre descarga por formato; la capacidad se mide en cupos. |
+| Panel | Selector de formato con precio en *Crear pedido* (el prellenado repite el formato anterior); formato visible en pedidos, despacho y app del chofer; carga del furgón en cupos; faltantes de llenos por formato; stock, embotellación y baja de rotos por formato. |
+| Pruebas | `backend/tests/sprint5-formatos.test.mjs` (criterios 1, 2, 4, 5, 6 y 7) y casos nuevos en `frontend/src/store/useAppStore.test.ts`. |
+
+Limitaciones conocidas:
+
+- **Retiros que no distinguen formato:** cuando el chofer informa "N vacíos de entregas anteriores" en una visita, se descuentan los pendientes más antiguos del cliente sin importar si son de 20 L o de 10 L. Los retiros marcados uno a uno sí respetan el formato. Una parada solo de retiro cuenta un cupo por envase.
+- Los indicadores y la exportación siguen sumando bidones sin separar por formato (pregunta 7 abierta).

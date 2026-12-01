@@ -15,15 +15,15 @@
         <template v-if="f.turno?.estado === 'en_ruta'">
           <div class="fleet-body">
             <!-- El bidón se vacía a medida que el chofer entrega los llenos -->
-            <AguaNivel class="fleet-agua" forma="bidon" animado :nivel="f.carga.llenos / (f.turno.capacidadMax || 1)"
-              :etiqueta="`${f.carga.llenos} bidones llenos a bordo de ${f.turno.capacidadMax}`" />
+            <AguaNivel class="fleet-agua" forma="bidon" animado :nivel="cuposLlenos(f.carga) / (f.turno.capacidadMax || 1)"
+              :etiqueta="`${f.carga.llenos} bidones llenos a bordo`" />
             <div class="fleet-datos">
               <div class="fleet-row">
                 <span>A bordo</span>
-                <strong class="font-mono">{{ f.carga.total }} / {{ f.turno.capacidadMax }}</strong>
+                <strong class="font-mono">{{ formatCupos(f.carga.cupos) }} / {{ f.turno.capacidadMax }} cupos</strong>
               </div>
               <CargaFurgonBar :llenos="f.carga.llenos" :vacios="f.carga.vacios" :no-devueltos="f.carga.noDevueltos"
-                :rotos="f.carga.rotos" :capacidad="f.turno.capacidadMax" />
+                :rotos="f.carga.rotos" :capacidad="f.turno.capacidadMax" :cupos="f.carga.cupos" />
             </div>
           </div>
           <div class="fleet-foot">
@@ -38,11 +38,11 @@
           <div class="fleet-body">
             <!-- En bodega el agua está quieta: se llena con lo planificado -->
             <AguaNivel class="fleet-agua" forma="bidon" :nivel="f.planificado / (f.turno.capacidadMax || 1)"
-              :etiqueta="`${f.planificado} bidones planificados de ${f.turno.capacidadMax}`" />
+              :etiqueta="`${formatCupos(f.planificado)} cupos planificados de ${f.turno.capacidadMax}`" />
             <div class="fleet-datos">
               <div class="fleet-row">
                 <span>Planificado para hoy</span>
-                <strong class="font-mono">{{ f.planificado }} / {{ f.turno.capacidadMax }}</strong>
+                <strong class="font-mono">{{ formatCupos(f.planificado) }} / {{ f.turno.capacidadMax }} cupos</strong>
               </div>
               <div class="plan-bar"><span :style="{ width: `${pct(f.planificado, f.turno.capacidadMax)}%` }"></span></div>
               <span class="text-xs text-muted">{{ f.paradas }} paradas · el chofer debe confirmar la carga en su app</span>
@@ -65,7 +65,7 @@
           </details>
         </template>
         <p v-else class="text-sm text-muted">
-          {{ f.turno?.estado === 'finalizado' ? 'Ruta de hoy cerrada en bodega.' : `Sin pedidos hoy. Capacidad diaria: ${f.vehiculo.capacidadMax} bidones.` }}
+          {{ f.turno?.estado === 'finalizado' ? 'Ruta de hoy cerrada en bodega.' : `Sin pedidos hoy. Capacidad diaria: ${f.vehiculo.capacidadMax} cupos.` }}
         </p>
       </div>
     </div>
@@ -122,7 +122,7 @@
                 <span class="font-mono font-bold">{{ p.codigo }}</span>
                 <span :class="['qty', { 'qty-retiro': p.tipo === 'retiro' }]"
                   :title="p.tipo === 'retiro' ? 'Envases a retirar' : 'Bidones a entregar'">
-                  {{ p.tipo === 'retiro' ? `↺${p.retiroEnvases}` : p.cantidadBidones }}
+                  {{ p.tipo === 'retiro' ? `↺${p.retiroEnvases}` : `${p.cantidadBidones} × ${p.litros} L` }}
                 </span>
               </div>
               <span class="order-client">{{ p.clienteNombre }}</span>
@@ -142,8 +142,8 @@
             <div v-for="d in dias" :key="d.fecha" :class="['day-head', { today: d.esHoy }]">
               <strong>{{ d.titulo }}</strong>
               <span>{{ d.subtitulo }}</span>
-              <span v-if="d.esHoy && planificadoHoy > inv.llenosCentral" class="stock-warn">
-                Faltan llenos: {{ planificadoHoy }} / {{ inv.llenosCentral }}
+              <span v-for="f in (d.esHoy ? faltantesHoy : [])" :key="f.litros" class="stock-warn">
+                Faltan llenos de {{ f.litros }} L: {{ f.necesarios }} / {{ f.disponibles }}
               </span>
             </div>
 
@@ -152,7 +152,7 @@
                 <strong>{{ nombreCorto(v.modelo) }}</strong>
                 <span class="font-mono text-xs text-muted">{{ v.patente }} · {{ v.choferAsignado }}</span>
                 <label class="cap-edit">
-                  Máx. diario
+                  Cupos diarios
                   <input type="number" min="1" max="99" :value="v.capacidadMax"
                     @change="cambiarCapacidad(v.id, ($event.target as HTMLInputElement))" />
                 </label>
@@ -169,7 +169,7 @@
                 @drop.prevent="soltarEnCelda(v.id, d.fecha)"
                 @click="seleccionado && colocarSeleccionado(v.id, d.fecha)">
                 <div class="cell-top">
-                  <span class="cell-load font-mono">{{ celda(v.id, d.fecha).planificado }}/{{ celda(v.id, d.fecha).capacidad }}</span>
+                  <span class="cell-load font-mono">{{ formatCupos(celda(v.id, d.fecha).planificado) }}/{{ celda(v.id, d.fecha).capacidad }}</span>
                   <span v-if="celda(v.id, d.fecha).estado !== 'libre' && celda(v.id, d.fecha).estado !== 'preparacion'"
                     :class="['cell-state', `st-${celda(v.id, d.fecha).estado}`]">
                     {{ celda(v.id, d.fecha).estado === 'en_ruta' ? 'En ruta' : 'Cerrado' }}
@@ -184,7 +184,7 @@
                     @dragstart.stop="iniciarArrastre($event, p.id, 'turno')" @dragend="terminarArrastre"
                     :title="`${p.codigo} · ${p.clienteNombre} · ${p.comuna}`">
                     <span class="chip-text">{{ p.tipo === 'retiro' ? '↺ ' : '' }}{{ p.clienteNombre }}</span>
-                    <span class="chip-qty">{{ p.tipo === 'retiro' ? p.retiroEnvases : p.cantidadBidones }}</span>
+                    <span class="chip-qty">{{ p.tipo === 'retiro' ? p.retiroEnvases : p.litros === 20 ? p.cantidadBidones : `${p.cantidadBidones}×${p.litros}L` }}</span>
                     <button v-if="celda(v.id, d.fecha).editable" class="chip-x" @click.stop="quitar(p.id)"
                       :aria-label="`Quitar ${p.codigo} del día`">&times;</button>
                   </span>
@@ -276,14 +276,13 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, MapPin, MapPinned, Truck } from 'lucide-vue-next';
 import CargaFurgonBar from '../../components/CargaFurgonBar.vue';
 import AguaNivel from '../../components/AguaNivel.vue';
-import { appStore } from '../../store/useAppStore';
+import { appStore, type CargaFurgon } from '../../store/useAppStore';
 import { notificar } from '../../store/useToast';
-import { hoyISO } from '../../utils/formato';
+import { formatCupos, hoyISO } from '../../utils/formato';
 import type { Pedido, TurnoDespacho } from '../../types';
 
 const DIAS_SEMANA = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 
-const inv = computed(() => appStore.state.inventario);
 const vehiculos = computed(() => appStore.state.vehiculos.filter(v => v.activo));
 const nombreCorto = (modelo: string) => modelo.replace(/\s*\(.*\)$/, '');
 const pct = (n: number, total: number) => (total ? Math.min(100, (n / total) * 100) : 0);
@@ -394,9 +393,23 @@ const gruposCola = computed(() => {
     bidones: pedidos.reduce((acc, p) => acc + p.cantidadBidones, 0)
   }));
 });
-const planificadoHoy = computed(() => appStore.turnosDeHoy.value
-  .filter(t => t.estado === 'preparacion')
-  .reduce((acc, t) => acc + appStore.cargaPlanificada(t), 0));
+// Llenos que necesitan hoy los furgones en bodega, por formato, contra el stock de ese formato
+const faltantesHoy = computed(() => {
+  const necesarios = new Map<string, number>();
+  appStore.turnosDeHoy.value
+    .filter(t => t.estado === 'preparacion')
+    .flatMap(t => appStore.state.paradas[t.id] ?? [])
+    .filter(p => p.tipo !== 'retiro' && p.productoId)
+    .forEach(p => necesarios.set(p.productoId!, (necesarios.get(p.productoId!) ?? 0) + p.cantidadBidones));
+  return [...necesarios].map(([id, n]) => ({
+    litros: appStore.producto(id)?.litros ?? 20,
+    necesarios: n,
+    disponibles: appStore.stockDe(id)?.llenosBodega ?? 0
+  })).filter(f => f.necesarios > f.disponibles);
+});
+
+// Espacio que ocupan los llenos a bordo (proporción de los cupos totales)
+const cuposLlenos = (c: CargaFurgon) => (c.llenos + c.vacios > 0 ? (c.cupos * c.llenos) / (c.llenos + c.vacios) : 0);
 
 const furgonesHoy = computed(() => vehiculos.value.map(vehiculo => {
   const turno = appStore.turnoDe(vehiculo.id, hoyISO());
@@ -404,7 +417,7 @@ const furgonesHoy = computed(() => vehiculos.value.map(vehiculo => {
   return {
     vehiculo,
     turno,
-    carga: turno ? appStore.cargaDeTurno(turno) : { total: 0, llenos: 0, vacios: 0, noDevueltos: 0, rotos: 0 },
+    carga: turno ? appStore.cargaDeTurno(turno) : { total: 0, llenos: 0, vacios: 0, noDevueltos: 0, rotos: 0, cupos: 0 },
     planificado: turno ? appStore.cargaPlanificada(turno) : 0,
     pedidos,
     paradas: pedidos.length,

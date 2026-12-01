@@ -58,6 +58,65 @@
       </section>
     </div>
 
+    <!-- Stock por formato: 20 L y 10 L se cuentan por separado; precio y cupos los define el administrador -->
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">Stock por formato</h2>
+          <p class="card-sub">Cada formato tiene su propio stock: un vacío de 10 L solo se rellena como 10 L. Los cupos
+            indican cuánto espacio ocupa un bidón en el furgón (20 L = 1 cupo).</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="mini-table formatos-table">
+          <thead>
+            <tr>
+              <th>Formato</th><th>Llenos</th><th>Vacíos</th><th>En furgones</th><th>Rotos</th>
+              <th>Precio</th><th>Cupos</th><th v-if="esAdministrador"></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="f in formatos" :key="f.producto.id" :class="{ inactivo: !f.producto.activo }">
+              <td class="font-bold">{{ f.producto.nombre }}
+                <span v-if="!f.producto.activo" class="badge badge-neutral">No se vende</span></td>
+              <td class="font-mono">{{ f.stock.llenosBodega }}</td>
+              <td class="font-mono">{{ f.stock.vaciosBodega }}</td>
+              <td class="font-mono">{{ f.stock.transitoLlenos + f.stock.transitoVacios }}</td>
+              <td class="font-mono">{{ f.stock.rotosBodega }}</td>
+              <td>
+                <input v-if="esAdministrador && edicion[f.producto.id]" v-model.number="edicion[f.producto.id].precio"
+                  type="number" min="1" step="50" class="input-celda" :aria-label="`Precio ${f.producto.nombre}`" />
+                <span v-else class="font-mono">{{ formatCLP(f.producto.precio) }}</span>
+              </td>
+              <td>
+                <input v-if="esAdministrador && edicion[f.producto.id]" v-model.number="edicion[f.producto.id].cupos"
+                  type="number" min="0.1" max="10" step="0.1" class="input-celda input-corto"
+                  :aria-label="`Cupos en el furgón ${f.producto.nombre}`" />
+                <span v-else class="font-mono">{{ formatCupos(f.producto.cupos) }}</span>
+              </td>
+              <td v-if="esAdministrador" class="cell-right">
+                <div class="acciones-formato">
+                  <button v-if="cambioPendiente(f.producto)" @click="guardarFormato(f.producto)" class="btn btn-primary btn-sm">
+                    Guardar
+                  </button>
+                  <button v-if="f.stock.vaciosBodega > 0" @click="rellenar(f.producto.id, f.stock.vaciosBodega)"
+                    class="btn btn-secondary btn-sm">
+                    Rellenar {{ Math.min(10, f.stock.vaciosBodega) }}
+                  </button>
+                  <button v-if="f.stock.rotosBodega > 0" @click="bajaRotoDe = f.producto" class="btn btn-danger-outline btn-sm">
+                    Baja de roto
+                  </button>
+                  <button @click="cambiarVenta(f.producto)" class="btn btn-secondary btn-sm">
+                    {{ f.producto.activo ? 'Pausar venta' : 'Reanudar venta' }}
+                  </button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- Ecuación continua -->
     <section class="card sync-card">
       <div class="card-head">
@@ -84,15 +143,7 @@
       <div class="sync-ops">
         <span class="text-sm text-muted">Bajas definitivas acumuladas: <strong>{{ inv.bajasDefinitivas60d }}</strong>
           (fuera del total)</span>
-        <!-- Embotellación y baja física: exclusivas del administrador -->
-        <div v-if="esAdministrador" class="toolbar-actions">
-          <button v-if="inv.vaciosCentral > 0" @click="rellenar" class="btn btn-secondary btn-sm">
-            Sanitizar y rellenar {{ Math.min(10, inv.vaciosCentral) }} vacíos
-          </button>
-          <button v-if="inv.rotosBodega > 0" @click="confirmarBajaRoto = true" class="btn btn-danger-outline btn-sm">
-            Autorizar baja de roto ({{ inv.rotosBodega }})
-          </button>
-        </div>
+        <!-- Embotellación y baja física por formato: en "Stock por formato" (solo administrador) -->
       </div>
     </section>
 
@@ -115,7 +166,7 @@
           <tbody>
             <tr v-for="r in roturas" :key="r.id">
               <td class="font-mono">{{ r.fecha ? formatFechaCorta(r.fecha) : '—' }}</td>
-              <td>{{ r.codigoPedido }}<span v-if="r.pedidoId" class="text-xs text-muted"> · {{ r.clienteNombre }}</span></td>
+              <td>{{ r.codigoPedido }}<span v-if="r.pedidoId" class="text-xs text-muted"> · {{ r.clienteNombre }} · {{ r.producto }}</span></td>
               <td class="font-mono">{{ r.cantidad }}</td>
               <td class="text-sm">{{ r.detalle }}</td>
               <td>
@@ -216,12 +267,13 @@
     </section>
 
     <!-- Confirmaciones (reemplazan confirm() del navegador) -->
-    <div v-if="confirmarBajaRoto" class="modal-overlay" @click.self="confirmarBajaRoto = false">
+    <div v-if="bajaRotoDe" class="modal-overlay" @click.self="bajaRotoDe = null">
       <div class="modal-content modal-sm" role="alertdialog" aria-modal="true">
         <div class="modal-header"><h3>Autorizar baja física</h3></div>
-        <div class="modal-body">Confirma la inspección física y la baja definitiva de 1 botellón inservible de la bodega de rotos.</div>
+        <div class="modal-body">Confirma la inspección física y la baja definitiva de 1 bidón de {{ bajaRotoDe.litros }} L
+          inservible de la bodega de rotos.</div>
         <div class="modal-footer">
-          <button @click="confirmarBajaRoto = false" class="btn btn-secondary">Cancelar</button>
+          <button @click="bajaRotoDe = null" class="btn btn-secondary">Cancelar</button>
           <button @click="bajaRoto" class="btn btn-accent-red">Autorizar baja</button>
         </div>
       </div>
@@ -246,14 +298,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { CircleCheck, CircleX, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-vue-next';
 import CargaFurgonBar from '../../components/CargaFurgonBar.vue';
 import { appStore } from '../../store/useAppStore';
 import { notificar } from '../../store/useToast';
 import { session } from '../../store/useSession';
-import { formatFechaCorta } from '../../utils/formato';
-import type { RegistroEnvase } from '../../types';
+import { formatCLP, formatCupos, formatFechaCorta } from '../../utils/formato';
+import type { Producto, RegistroEnvase, StockFormato } from '../../types';
 
 const inv = computed(() => appStore.state.inventario);
 const carga = computed(() => appStore.cargaFurgones.value);
@@ -290,9 +342,39 @@ function actualizar() {
   void ejecutar(() => appStore.recargar(), 'Inventario actualizado.');
 }
 
-function rellenar() {
-  const n = Math.min(10, inv.value.vaciosCentral);
-  void ejecutar(() => appStore.sanitizarYRecargar(n), `${n} vacíos sanitizados pasan a llenos.`);
+function rellenar(productoId: string, vacios: number) {
+  const n = Math.min(10, vacios);
+  const litros = appStore.producto(productoId)?.litros ?? 20;
+  void ejecutar(() => appStore.sanitizarYRecargar(n, productoId), `${n} vacíos de ${litros} L sanitizados pasan a llenos.`);
+}
+
+// Formatos con su stock y los valores que edita el administrador (precio y cupos)
+const STOCK_VACIO: Omit<StockFormato, 'productoId'> = {
+  llenosBodega: 0, vaciosBodega: 0, rotosBodega: 0, rotosEnBodegaDeRotos: 0, transitoLlenos: 0, transitoVacios: 0
+};
+const formatos = computed(() => appStore.state.productos.map(producto => ({
+  producto,
+  stock: appStore.stockDe(producto.id) ?? { productoId: producto.id, ...STOCK_VACIO }
+})));
+const edicion = reactive<Record<string, { precio: number; cupos: number }>>({});
+// Se sincroniza con cada lectura del servidor sin pisar lo que el administrador está escribiendo
+watch(() => appStore.state.productos, productos => {
+  productos.forEach(p => {
+    if (!edicion[p.id] || !cambioPendiente(p)) edicion[p.id] = { precio: p.precio, cupos: p.cupos };
+  });
+}, { immediate: true });
+function cambioPendiente(p: Producto) {
+  const e = edicion[p.id];
+  return !!e && (e.precio !== p.precio || e.cupos !== p.cupos);
+}
+async function guardarFormato(p: Producto) {
+  const e = { ...edicion[p.id] };
+  await ejecutar(() => appStore.actualizarFormato(p.id, e),
+    `${p.nombre}: ${formatCLP(e.precio)} y ${formatCupos(e.cupos)} cupo(s) en el furgón.`);
+}
+function cambiarVenta(p: Producto) {
+  void ejecutar(() => appStore.actualizarFormato(p.id, { activo: !p.activo }),
+    p.activo ? `${p.nombre} ya no se ofrece en pedidos nuevos.` : `${p.nombre} vuelve a la venta.`);
 }
 
 function clasificar(reporteId?: string) {
@@ -325,12 +407,14 @@ const PRIORIDAD_ROTURA = { por_clasificar: 0, pendiente_baja: 1, baja_definitiva
 const roturas = computed(() => [...appStore.state.roturasBodega]
   .sort((a, b) => PRIORIDAD_ROTURA[a.estado] - PRIORIDAD_ROTURA[b.estado]));
 
-const confirmarBajaRoto = ref(false);
+const bajaRotoDe = ref<Producto | null>(null);
 const registroBaja = ref<RegistroEnvase | null>(null);
 
 async function bajaRoto() {
-  confirmarBajaRoto.value = false;
-  await ejecutar(() => appStore.autorizarBajaRotoAdmin(1), 'Baja física autorizada.');
+  const p = bajaRotoDe.value;
+  if (!p) return;
+  bajaRotoDe.value = null;
+  await ejecutar(() => appStore.autorizarBajaRotoAdmin(p.id, 1), `Baja física autorizada (${p.nombre}).`);
 }
 
 async function bajaNoRetornado() {
@@ -345,6 +429,31 @@ async function bajaNoRetornado() {
 .toolbar-actions {
   display: flex;
   gap: 8px;
+  flex-wrap: wrap;
+}
+
+.formatos-table tr.inactivo td {
+  color: var(--zun-gris-medium);
+}
+
+.input-celda {
+  width: 96px;
+  padding: 4px 8px;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  border: 1px solid var(--zun-border);
+  border-radius: 6px;
+  background: var(--zun-blanco);
+}
+
+.input-celda.input-corto {
+  width: 64px;
+}
+
+.acciones-formato {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
   flex-wrap: wrap;
 }
 

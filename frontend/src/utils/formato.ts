@@ -89,3 +89,6 @@ export function formatFechaCorta(fechaISO: string) {
   const [y, m, d] = fechaISO.slice(0, 10).split('-');
   return `${d}-${m}-${y}`;
 }
+
+// Cupos del furgón con decimales solo cuando hace falta (12,5)
+export const formatCupos = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',');
