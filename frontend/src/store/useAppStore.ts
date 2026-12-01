@@ -29,6 +29,8 @@ export interface CargaFurgon {
 }
 
 const INTERVALO_MS = 4000;
+// Con el canal en vivo conectado, la lectura periódica queda solo como respaldo
+const RESPALDO_EN_VIVO_MS = 30000;
 const VACIA: CargaFurgon = { total: 0, llenos: 0, vacios: 0, noDevueltos: 0, rotos: 0, cupos: 0 };
 
 const nombreCorto = (v: Vehiculo) => v.modelo.replace(/\s*\(.*\)$/, '');
@@ -42,7 +44,7 @@ const digitos = (t: string) => t.replace(/\D/g, '').replace(/^56/, '');
 function estadoVacio(): EstadoUI {
   return {
     clientes: [], pedidos: [], vehiculos: [], cuentasBancarias: [], registrosEnvases: [], roturasBodega: [],
-    notificacionesInternas: [], turnos: [], paradas: {}, actividad: [], inconsistencias: [], rotosEnBodegaDeRotos: 0,
+    notificacionesInternas: [], turnos: [], paradas: {}, actividad: [], inconsistencias: [], rotosEnBodegaDeRotos: 0, choferes: [],
     productos: [], stockFormatos: [],
     inventario: { llenosCentral: 0, vaciosCentral: 0, enTransito: 0, pendientesDevolucion: 0, rotosBodega: 0, noRetornaron30d: 0, bajasDefinitivas60d: 0 }
   };
@@ -84,6 +86,10 @@ class AppStore {
   private pendientes: AccionPendiente[] = [];
   private rutasEnCalculo = new Set<string>();
   private leyendo: Promise<void> | null = null;
+  private releer = false;
+  private canal: EventSource | null = null;
+  private enVivo = false;
+  private ultimaLectura = 0;
 
   // ==========================================================================
   // Lectura del servidor
@@ -103,8 +109,11 @@ class AppStore {
       void this.cargarPendientes();
       if (typeof window !== 'undefined') {
         this.temporizador = setInterval(() => {
-          if (document.visibilityState === 'visible') void this.recargar().catch(() => undefined);
+          if (document.visibilityState !== 'visible') return;
+          if (this.enVivo && Date.now() - this.ultimaLectura < RESPALDO_EN_VIVO_MS) return;
+          void this.recargar().catch(() => undefined);
         }, INTERVALO_MS);
+        this.abrirCanal();
         window.addEventListener('online', this.alReconectar);
         document.addEventListener('visibilitychange', this.alVolver);
       }
@@ -115,6 +124,9 @@ class AppStore {
   detener() {
     clearInterval(this.temporizador);
     this.temporizador = undefined;
+    this.canal?.close();
+    this.canal = null;
+    this.enVivo = false;
     if (typeof window !== 'undefined') {
       window.removeEventListener('online', this.alReconectar);
       document.removeEventListener('visibilitychange', this.alVolver);
@@ -126,6 +138,31 @@ class AppStore {
     Object.assign(this.state, estadoVacio(), { cargado: false, errorCarga: '', pendientesSincronizar: 0 });
   }
 
+  /**
+   * Canal en vivo con el servidor: cada vez que alguien cambia algo (planificar, mover o quitar
+   * un pedido, iniciar o cerrar una ruta, una entrega) llega un aviso y se vuelve a leer el estado.
+   * Así la app del chofer refleja la planificación de hoy y de la semana sin esperar.
+   */
+  private abrirCanal() {
+    if (typeof EventSource === 'undefined' || this.canal) return;
+    const canal = new EventSource('/api/events');
+    this.canal = canal;
+    canal.onopen = () => {
+      this.enVivo = true;
+      // Pudo haber cambios mientras el canal estuvo caído
+      void this.recargar().catch(() => undefined);
+    };
+    canal.addEventListener('cambio', () => void this.recargar().catch(() => undefined));
+    canal.onerror = () => {
+      this.enVivo = false;
+      // Sesión vencida u otro rechazo definitivo: se reintenta solo con la lectura periódica
+      if (canal.readyState === EventSource.CLOSED && this.canal === canal) {
+        this.canal = null;
+        setTimeout(() => { if (this.usuario && !this.canal) this.abrirCanal(); }, INTERVALO_MS * 5);
+      }
+    };
+  }
+
   private alReconectar = () => void this.sincronizarPendientes();
   private alVolver = () => {
     if (document.visibilityState === 'visible') void this.recargar().catch(() => undefined);
@@ -134,9 +171,14 @@ class AppStore {
   /** Lee el estado completo y lo traduce al modelo de la interfaz. */
   async recargar(): Promise<void> {
     if (this.state.modoOffline) return;
-    if (this.leyendo) return this.leyendo;
+    // Un aviso que llega durante una lectura puede ser posterior a ella: se lee otra vez al terminar
+    if (this.leyendo) {
+      this.releer = true;
+      return this.leyendo;
+    }
     this.leyendo = (async () => {
       try {
+        this.ultimaLectura = Date.now();
         const datos = await api('/state');
         this.datosApi = datos;
         const mapeado = mapearEstado(datos, hoyISO());
@@ -149,6 +191,10 @@ class AppStore {
         throw err;
       } finally {
         this.leyendo = null;
+        if (this.releer && this.usuario) {
+          this.releer = false;
+          void this.recargar().catch(() => undefined);
+        }
       }
     })();
     return this.leyendo;
@@ -210,6 +256,19 @@ class AppStore {
 
   turnoDe(vehiculoId: string, fecha: string) {
     return this.state.turnos.find(t => t.vehiculoId === vehiculoId && t.fecha === fecha);
+  }
+
+  /**
+   * Turno vigente del furgón (app del chofer y tarjeta "hoy" del panel): una ruta en curso manda
+   * aunque haya salido otro día, porque lleva carga a bordo; si no hay, el turno de hoy.
+   * `siguiente` es el turno de hoy que espera en bodega mientras se cierra una ruta anterior.
+   */
+  turnoVigente(vehiculoId: string): { actual?: TurnoDespacho; siguiente?: TurnoDespacho } {
+    const deHoy = this.turnoDe(vehiculoId, hoyISO());
+    const enRuta = this.state.turnos.find(t => t.vehiculoId === vehiculoId && t.estado === 'en_ruta');
+    const actual = enRuta ?? deHoy;
+    const siguiente = deHoy && actual && deHoy.id !== actual.id && deHoy.estado === 'preparacion' ? deHoy : undefined;
+    return { actual, siguiente };
   }
 
   turnoDePedido(pedidoId: string) {
@@ -482,6 +541,18 @@ class AppStore {
     await this.enviar(`/vehicles/${vehiculoId}`, { patente: v.patente, modelo: v.modelo, capacidad: nuevaCapacidad }, 'PATCH');
   }
 
+  // Nuevo furgón de la flota; sin chofer elegido, el servidor asigna el primer chofer activo
+  agregarVehiculo(datos: { patente: string; modelo: string; capacidad: number; chofer?: string }) {
+    if (!datos.patente.trim() || !datos.modelo.trim()) throw new Error('Indica patente y modelo del furgón.');
+    if (!Number.isInteger(datos.capacidad) || datos.capacidad < 1) throw new Error('Capacidad inválida');
+    return this.enviar<Row>('/vehicles', { ...datos, chofer: datos.chofer || undefined });
+  }
+
+  // Reabre una ruta ya cerrada (hoy o futura) para agregarle pedidos; lo entregado no cambia
+  reabrirRuta(turnoId: string) {
+    return this.enviar(`/turns/${turnoId}/reopen`);
+  }
+
   // Ausencia: volver hoy (sigue en la ruta) o reprogramar (vuelve a "por planificar" y los llenos a bodega)
   reprogramarAusente(pedidoId: string, cuando: 'hoy' | 'manana') {
     return this.enviar(`/orders/${pedidoId}/retry`, { cuando });
@@ -493,7 +564,7 @@ class AppStore {
     return `RET-${r.id_pedido}`;
   }
 
-  // Embotellación en planta: vacíos sanitizados pasan a llenos (solo administrador)
+  // Rellenado en planta: vacíos sanitizados pasan a llenos en bodega del mismo formato (LLENADO, solo administrador)
   sanitizarYRecargar(cantidad: number, productoId: string) {
     return this.enviar('/inventory/0/fill', { cantidad, id_producto: idNum(productoId), evento: event() });
   }

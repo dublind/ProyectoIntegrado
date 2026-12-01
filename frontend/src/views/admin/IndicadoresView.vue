@@ -33,6 +33,64 @@
       </RouterLink>
     </div>
 
+    <!-- Pedidos que entran a la plataforma (WhatsApp, panel), del más reciente al más antiguo -->
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">Pedidos recibidos</h2>
+          <p class="card-sub">{{ resumenRecibidos }}</p>
+        </div>
+        <div class="toolbar-actions">
+          <div class="seg" role="group" aria-label="Periodo de pedidos recibidos">
+            <button v-for="o in PERIODOS" :key="o.valor" :class="['seg-btn', { on: periodo === o.valor }]"
+              :aria-pressed="periodo === o.valor" @click="periodo = o.valor">{{ o.texto }}</button>
+          </div>
+          <RouterLink to="/pedidos" class="btn btn-secondary btn-sm">Ver pedidos</RouterLink>
+        </div>
+      </div>
+
+      <!-- Pedidos por día de la semana: cada barra es un día -->
+      <div class="week-bars" role="list" aria-label="Pedidos recibidos por día, últimos 7 días">
+        <button v-for="d in porDia" :key="d.fecha" role="listitem"
+          :class="['week-bar', { today: d.esHoy, selected: diaSeleccionado === d.fecha }]"
+          :aria-label="`${d.titulo}: ${d.pedidos} pedidos, ${d.bidones} bidones`"
+          @click="diaSeleccionado = diaSeleccionado === d.fecha ? '' : d.fecha">
+          <span class="bar-n font-mono">{{ d.pedidos }}</span>
+          <span class="bar-track"><span class="bar-fill" :style="{ height: `${d.alto}%` }"></span></span>
+          <span class="bar-day">{{ d.titulo }}</span>
+          <span class="bar-sub font-mono">{{ d.bidones }} bid.</span>
+        </button>
+      </div>
+
+      <div v-if="recibidos.length === 0" class="empty-box">
+        {{ diaSeleccionado ? 'Ese día no entraron pedidos.' : 'Aún no entran pedidos en este periodo.' }}
+      </div>
+      <div v-else class="table-wrap">
+        <table class="orders-table">
+          <thead>
+            <tr><th>Ingreso</th><th>Pedido</th><th>Cliente</th><th class="num">Bidones</th><th class="num">Total</th><th>Estado</th><th>Entrega</th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="p in recibidosVisibles" :key="p.id">
+              <td class="font-mono text-sm">{{ ingreso(p.fechaCreacion) }}</td>
+              <td class="font-mono font-bold">{{ p.codigo }}</td>
+              <td>
+                <span class="font-bold">{{ p.clienteNombre }}</span>
+                <span class="text-xs text-muted cell-sub">{{ p.comuna }}</span>
+              </td>
+              <td class="num font-mono">{{ p.cantidadBidones }}</td>
+              <td class="num font-mono">{{ formatCLP(p.total) }}</td>
+              <td><span :class="['badge', getBadgeClass(p.estado)]">{{ formatEstado(p.estado) }}</span></td>
+              <td class="text-sm">{{ entrega(p) }}</td>
+            </tr>
+          </tbody>
+        </table>
+        <button v-if="recibidos.length > limite" class="btn btn-secondary btn-sm more-btn" @click="limite += 15">
+          Mostrar más ({{ recibidos.length - limite }} restantes)
+        </button>
+      </div>
+    </section>
+
     <div class="two-col">
       <!-- Avance de la ruta -->
       <section class="card">
@@ -108,10 +166,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { ClipboardList, Clock, Info, MapPinned, PackageCheck, Warehouse } from 'lucide-vue-next';
 import { appStore } from '../../store/useAppStore';
-import { formatCLP, formatEstadoStop, getBadgeStopClass, hoyISO } from '../../utils/formato';
+import { formatCLP, formatEstado, formatEstadoStop, getBadgeClass, getBadgeStopClass, hoyISO } from '../../utils/formato';
+import type { Pedido } from '../../types';
 
 const inv = computed(() => appStore.state.inventario);
 const actividad = computed(() => appStore.state.actividad.slice(0, 12));
@@ -139,6 +198,88 @@ const pctEntregas = computed(() => (paradas.value.length ? (entregadas.value / p
 const porCobrar = computed(() => appStore.state.pedidos.filter(p => p.estado === 'pendiente_pago').length);
 const porAsignar = computed(() => appStore.state.pedidos.filter(p => p.estado === 'pagado').length);
 const totalPendientes = computed(() => porCobrar.value + porAsignar.value + ausentes.value);
+
+// ---------------------------------------------------------------------------
+// Pedidos recibidos (los retiros de envases no son pedidos de venta)
+// ---------------------------------------------------------------------------
+const DIAS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+const PERIODOS = [
+  { valor: 'hoy', texto: 'Hoy' },
+  { valor: 'semana', texto: '7 días' },
+  { valor: 'todos', texto: 'Todos' }
+] as const;
+const periodo = ref<(typeof PERIODOS)[number]['valor']>('semana');
+const diaSeleccionado = ref('');
+const limite = ref(15);
+watch([periodo, diaSeleccionado], () => { limite.value = 15; });
+watch(periodo, () => { diaSeleccionado.value = ''; });
+
+const ventas = computed(() => appStore.state.pedidos
+  .filter(p => p.tipo !== 'retiro')
+  .slice()
+  .sort((a, b) => b.fechaCreacion.localeCompare(a.fechaCreacion)));
+
+function haceDias(n: number) {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  return hoyISO(d);
+}
+
+const recibidos = computed(() => {
+  if (diaSeleccionado.value) return ventas.value.filter(p => p.fechaCreacion.startsWith(diaSeleccionado.value));
+  if (periodo.value === 'hoy') return ventas.value.filter(p => p.fechaCreacion.startsWith(hoyISO()));
+  if (periodo.value === 'semana') return ventas.value.filter(p => p.fechaCreacion.slice(0, 10) >= haceDias(6));
+  return ventas.value;
+});
+const recibidosVisibles = computed(() => recibidos.value.slice(0, limite.value));
+
+const resumenRecibidos = computed(() => {
+  const n = recibidos.value.length;
+  const bidones = recibidos.value.reduce((acc, p) => acc + p.cantidadBidones, 0);
+  const monto = recibidos.value
+    .filter(p => p.estado !== 'pendiente_pago' && p.estado !== 'cancelado')
+    .reduce((acc, p) => acc + p.total, 0);
+  return `${n} pedido${n === 1 ? '' : 's'} · ${bidones} bidones · ${formatCLP(monto)} pagados`;
+});
+
+// Últimos 7 días, de más antiguo a hoy
+const porDia = computed(() => {
+  const dias = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - (6 - i));
+    const fecha = hoyISO(d);
+    const delDia = ventas.value.filter(p => p.fechaCreacion.startsWith(fecha));
+    return {
+      fecha,
+      esHoy: i === 6,
+      titulo: i === 6 ? 'Hoy' : `${DIAS[d.getDay()]} ${fecha.slice(8, 10)}`,
+      pedidos: delDia.length,
+      bidones: delDia.reduce((acc, p) => acc + p.cantidadBidones, 0)
+    };
+  });
+  const max = Math.max(1, ...dias.map(d => d.pedidos));
+  return dias.map(d => ({ ...d, alto: (d.pedidos / max) * 100 }));
+});
+
+// "18-11 09:42"; hoy solo la hora
+function ingreso(fecha: string) {
+  if (!fecha) return '—';
+  return fecha.startsWith(hoyISO()) ? fecha.slice(11) : `${fecha.slice(8, 10)}-${fecha.slice(5, 7)} ${fecha.slice(11)}`;
+}
+
+// Furgón y día en que se entrega (o lo que falta para planificarlo)
+function entrega(p: Pedido) {
+  const turno = appStore.turnoDePedido(p.id);
+  if (turno) {
+    const furgon = appStore.vehiculo(turno.vehiculoId)?.modelo.replace(/\s*\(.*\)$/, '') ?? turno.choferNombre;
+    const dia = turno.fecha === hoyISO() ? 'hoy' : `${turno.fecha.slice(8, 10)}-${turno.fecha.slice(5, 7)}`;
+    return `${furgon} · ${dia}`;
+  }
+  if (p.estado === 'pendiente_pago') return 'Espera pago';
+  if (p.estado === 'pagado') return 'Por planificar';
+  if (p.estado === 'cancelado') return '—';
+  return 'Cerrado';
+}
 </script>
 
 <style scoped>
@@ -218,6 +359,145 @@ const totalPendientes = computed(() => porCobrar.value + porAsignar.value + ause
   height: 100%;
   background: var(--zun-verde);
   transition: width 0.3s;
+}
+
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--zun-border);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+}
+
+.seg-btn {
+  border: 0;
+  background: transparent;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--zun-gris-dark);
+  cursor: pointer;
+}
+
+.seg-btn.on {
+  background: var(--am-petroleo);
+  color: #fff;
+}
+
+.week-bars {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  margin: 4px 0 16px;
+}
+
+.week-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.week-bar:hover,
+.week-bar.selected {
+  border-color: var(--zun-border);
+  background: var(--zun-gris-light);
+}
+
+.bar-n {
+  font-weight: 800;
+  font-size: 0.95rem;
+}
+
+.bar-track {
+  width: 100%;
+  max-width: 44px;
+  height: 72px;
+  display: flex;
+  align-items: flex-end;
+  border-radius: 6px;
+  background: var(--zun-gris-light);
+  overflow: hidden;
+}
+
+.bar-fill {
+  width: 100%;
+  min-height: 2px;
+  background: var(--am-turquesa);
+  border-radius: 6px 6px 0 0;
+  transition: height 0.4s ease;
+}
+
+.week-bar.today .bar-fill {
+  background: var(--am-petroleo);
+}
+
+.bar-day {
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.bar-sub {
+  font-size: 0.68rem;
+  color: var(--zun-gris);
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+.orders-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+
+.orders-table th {
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--zun-gris);
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--zun-border);
+  white-space: nowrap;
+}
+
+.orders-table td {
+  padding: 10px;
+  border-bottom: 1px solid var(--zun-border);
+  vertical-align: middle;
+}
+
+.orders-table .num {
+  text-align: right;
+}
+
+.cell-sub {
+  display: block;
+}
+
+.more-btn {
+  margin-top: 12px;
+}
+
+@media (max-width: 640px) {
+  .week-bars { gap: 4px; }
+  .bar-sub { display: none; }
 }
 
 .two-col {

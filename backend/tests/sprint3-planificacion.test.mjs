@@ -439,3 +439,74 @@ test('Recargo de delivery por comuna lo calcula el servidor y forma parte del mo
   await pay(o, 5000);
   await call(`/orders/${o.id_pedido}/plan`, 'POST', { vehiculo_id: v.id, fecha: await nextDay() });
 });
+
+test('El canal en vivo avisa al chofer cuando la oficina cambia algo, sin exponer datos', async () => {
+  const sinSesion = await fetch(base + '/events');
+  assert.equal(sinSesion.status, 401);
+  await sinSesion.body?.cancel();
+
+  const controller = new AbortController();
+  const res = await fetch(base + '/events', { headers: { Cookie: cookies.chofer }, signal: controller.signal });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /text\/event-stream/);
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let texto = '';
+  const leerHasta = async (patron) => {
+    while (!patron.test(texto)) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      texto += decoder.decode(value, { stream: true });
+    }
+    return texto;
+  };
+  await leerHasta(/retry: \d+/);
+  await newClient();
+  const recibido = await leerHasta(/event: cambio\ndata: .*\n\n/);
+  const data = JSON.parse(recibido.match(/event: cambio\ndata: (.*)\n/)[1]);
+  assert.equal(data.recurso, 'clients');
+  assert.deepEqual(Object.keys(data).sort(), ['en', 'recurso']);
+  controller.abort();
+});
+
+test('Reabrir una ruta cerrada: se agregan pedidos, sale de nuevo y el segundo cierre cuadra', async () => {
+  const fecha = await nextDay();
+  const v = await vehicle(20);
+  const first = await newOrder(3);
+  const absent = await newOrder(2);
+  await pay(first.p);
+  await pay(absent.p);
+  const { turno } = await call(`/orders/${first.p.id_pedido}/plan`, 'POST', { vehiculo_id: v.id, fecha });
+  await call(`/orders/${absent.p.id_pedido}/plan`, 'POST', { vehiculo_id: v.id, fecha });
+  await call(`/turns/${turno}/start`, 'POST', {}, 'chofer');
+  const s1 = await stopOf(first.p.id_pedido);
+  await call(`/stops/${s1.id}/deliver`, 'POST', { entregados: 3, vacios: 3, evento: randomUUID() }, 'chofer');
+  const s2 = await stopOf(absent.p.id_pedido);
+  await call(`/stops/${s2.id}/deliver`, 'POST', { ausente: true, evento: randomUUID() }, 'chofer');
+  await call(`/turns/${turno}/close`, 'POST', {}, 'chofer');
+
+  // Cerrada: no admite pedidos; el chofer no puede reabrirla
+  const late = await newOrder(4);
+  await pay(late.p);
+  await call(`/orders/${late.p.id_pedido}/plan`, 'POST', { vehiculo_id: v.id, fecha }, 'administrativo', 409);
+  await call(`/turns/${turno}/reopen`, 'POST', {}, 'chofer', 403);
+  await call(`/turns/${turno}/reopen`, 'POST', {}, 'administrativo');
+  await call(`/turns/${turno}/reopen`, 'POST', {}, 'administrativo', 409);
+
+  // Reabierta: vuelve a bodega, acepta el pedido nuevo y el ausente (mismo pedido, misma ruta)
+  await call(`/orders/${late.p.id_pedido}/plan`, 'POST', { vehiculo_id: v.id, fecha });
+  await call(`/orders/${absent.p.id_pedido}/plan`, 'POST', { vehiculo_id: v.id, fecha });
+  const fullBefore = (await stateOf()).stock.llenosBodega;
+  await call(`/turns/${turno}/start`, 'POST', {}, 'chofer');
+  assert.equal((await stateOf()).stock.llenosBodega, fullBefore - 6, 'carga solo lo nuevo');
+  for (const [order, n] of [[late, 4], [absent, 2]]) {
+    const stop = await stopOf(order.p.id_pedido);
+    await call(`/stops/${stop.id}/deliver`, 'POST', { entregados: n, vacios: n, evento: randomUUID() }, 'chofer');
+  }
+  const closed = await call(`/turns/${turno}/close`, 'POST', {}, 'chofer');
+  assert.equal(closed.vacios, 6, 'el segundo cierre descarga los vacíos de la segunda salida');
+  const state = await stateOf();
+  assert.equal(state.turnos.find((t) => t.id === turno).estado, 'finalizado');
+  assert.equal(state.stock.transitoLlenos, 0);
+  assert.equal(state.inconsistencias.length, baseline);
+});

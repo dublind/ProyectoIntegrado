@@ -32,6 +32,9 @@ export async function handleTurns(db, user, method, id, action, body) {
   }
 
   permit(user, 'administrador', 'administrativo');
+  if (action === 'reopen') {
+    return reopenTurn(db, user, id, turn);
+  }
   if (action === 'vehicle') {
     return assignVehicle(db, user, id, body, turn);
   }
@@ -104,6 +107,7 @@ async function startTurn(db, user, id, turn) {
     id,
   ]);
   fail(!stops.length, 'No hay pedidos en el turno');
+  const reopened = await timesReopened(db, id);
   const orders = new Map();
   for (const stop of stops) orders.set(stop.pedido_id, await getOrder(db, stop.pedido_id));
   // Capacidad en cupos: cada formato ocupa lo que indica el catálogo (20 L = 1 cupo)
@@ -151,7 +155,9 @@ async function startTurn(db, user, id, turn) {
         pedido: currentOrder.id_pedido,
         turno: id,
         observacion: 'Carga autorizada del turno ' + id,
-        evento: `carga-${id}-${currentOrder.id_pedido}`,
+        evento: reopened
+          ? `carga-${id}-r${reopened}-${currentOrder.id_pedido}`
+          : `carga-${id}-${currentOrder.id_pedido}`,
       });
     }
     await changeState(
@@ -214,6 +220,8 @@ async function closeTurn(db, user, id, turn) {
   const otherRoutes = (
     await rows(db, "SELECT 1 FROM turno WHERE estado='en_ruta' AND id<>$1", [id])
   ).length;
+  // Una ruta reabierta se vuelve a cerrar: cada cierre lleva su propia clave de evento
+  const reopened = await timesReopened(db, id);
   const unloaded = { LLENO: 0, VACIO: 0 };
   for (const row of await toUnload(db, id, otherRoutes > 0)) {
     const n = Number(row.n);
@@ -229,7 +237,7 @@ async function closeTurn(db, user, id, turn) {
       turno: id,
       producto: row.id_producto,
       observacion: 'Descarga y cuadratura al cierre',
-      evento: `cierre-${id}-${row.condicion}-${row.id_producto}`,
+      evento: `cierre-${id}${reopened ? `-r${reopened}` : ''}-${row.condicion}-${row.id_producto}`,
     });
   }
   // Las ausencias no resueltas vuelven a "por planificar" con su pago original
@@ -243,4 +251,45 @@ async function closeTurn(db, user, id, turn) {
   await db.query("UPDATE turno SET estado='finalizado' WHERE id=$1", [id]);
   await audit(db, user, 'Cerrar turno', id, { llenos: unloaded.LLENO, vacios: unloaded.VACIO });
   return { ok: true, llenos: unloaded.LLENO, vacios: unloaded.VACIO };
+}
+
+async function timesReopened(db, id) {
+  return (
+    await one(
+      db,
+      "SELECT COUNT(*)::INT AS n FROM auditoria WHERE accion='Reabrir turno' AND entidad=$1",
+      [String(id)],
+    )
+  ).n;
+}
+
+// La oficina reabre una ruta ya cerrada (de hoy o futura) para agregarle pedidos.
+// Lo entregado queda como está; la ruta vuelve a bodega y el chofer confirma la nueva carga.
+async function reopenTurn(db, user, id, turn) {
+  fail(turn.estado !== 'finalizado', 'Solo se reabre una ruta cerrada', 409);
+  fail(
+    (await one(db, 'SELECT $1::date < CURRENT_DATE - 1 AS pasado', [turn.fecha])).pasado,
+    'No se reabre la ruta de un día que ya pasó',
+    409,
+  );
+  if (turn.vehiculo_id) {
+    fail(
+      (
+        await rows(
+          db,
+          "SELECT 1 FROM turno WHERE vehiculo_id=$1 AND estado='en_ruta' AND id<>$2",
+          [turn.vehiculo_id, id],
+        )
+      ).length,
+      'El furgón está en otra ruta: ciérrala antes de reabrir esta',
+      409,
+    );
+  }
+  // Las ausencias ya volvieron a "por planificar" al cerrar: no deben bloquear esos pedidos
+  await db.query("UPDATE parada SET estado='reprogramada' WHERE turno_id=$1 AND estado='ausente'", [
+    id,
+  ]);
+  await db.query("UPDATE turno SET estado='preparacion' WHERE id=$1", [id]);
+  await audit(db, user, 'Reabrir turno', id);
+  return { ok: true };
 }
