@@ -26,6 +26,10 @@
                 :rotos="f.carga.rotos" :capacidad="f.turno.capacidadMax" />
             </div>
           </div>
+          <p v-if="f.deOtroDia" class="fleet-aviso">
+            Ruta del {{ f.turno.fecha.slice(8, 10) }}-{{ f.turno.fecha.slice(5, 7) }} sin cerrar.
+            <template v-if="f.esperaHoy">Lo de hoy ({{ f.esperaHoy.paradas }} paradas · {{ f.esperaHoy.planificado }} bidones) aparecerá en la app del chofer al cerrarla.</template>
+          </p>
           <div class="fleet-foot">
             <span class="text-sm">{{ f.porVisitar }} de {{ f.paradas }} paradas por visitar</span>
             <div class="toolbar-actions">
@@ -64,9 +68,52 @@
             </ol>
           </details>
         </template>
-        <p v-else class="text-sm text-muted">
-          {{ f.turno?.estado === 'finalizado' ? 'Ruta de hoy cerrada en bodega.' : `Sin pedidos hoy. Capacidad diaria: ${f.vehiculo.capacidadMax} bidones.` }}
-        </p>
+        <div v-else-if="f.turno?.estado === 'finalizado'" class="fleet-foot">
+          <span class="text-sm text-muted">Ruta de hoy cerrada en bodega.</span>
+          <button v-if="f.turno.fecha >= hoyISO()" @click="reabrir(f.turno)" class="btn btn-secondary btn-sm">
+            <RotateCcw :size="14" /> Reabrir ruta
+          </button>
+        </div>
+        <p v-else class="text-sm text-muted">Sin pedidos hoy. Capacidad diaria: {{ f.vehiculo.capacidadMax }} bidones.</p>
+      </div>
+
+      <!-- Bodega central: el rellenado convierte vacíos sanitizados en llenos (movimiento LLENADO) -->
+      <div class="card fleet-card bodega-card">
+        <div class="fleet-head">
+          <span class="fleet-icon"><Droplets :size="20" /></span>
+          <div class="fleet-name">
+            <h3>Bodega central</h3>
+            <span class="font-mono text-xs text-muted">{{ inv.llenosCentral }} llenos · {{ inv.vaciosCentral }} vacíos</span>
+          </div>
+          <span v-if="faltanLlenos > 0" class="badge badge-danger">Faltan {{ faltanLlenos }}</span>
+        </div>
+        <div class="fleet-body">
+          <!-- El bidón sube cada vez que se registra un rellenado -->
+          <AguaNivel class="fleet-agua" forma="bidon" animado :nivel="nivelBodega"
+            :etiqueta="`${inv.llenosCentral} llenos de ${inv.llenosCentral + inv.vaciosCentral} envases en bodega`" />
+          <div class="fleet-datos">
+            <div class="fleet-row">
+              <span>Llenos para despachar</span>
+              <strong class="font-mono">{{ inv.llenosCentral }}</strong>
+            </div>
+            <div class="fleet-row">
+              <span>Vacíos por rellenar</span>
+              <strong class="font-mono">{{ inv.vaciosCentral }}</strong>
+            </div>
+            <form v-if="esAdministrador" class="refill-form" @submit.prevent="rellenar">
+              <label for="refill-n" class="text-xs text-muted">Bidones a rellenar</label>
+              <div class="refill-row">
+                <input id="refill-n" v-model.number="cantidadRelleno" type="number" min="1" :max="inv.vaciosCentral"
+                  :disabled="!inv.vaciosCentral || rellenando" />
+                <button class="btn btn-primary btn-sm" :disabled="!inv.vaciosCentral || rellenando">Rellenar</button>
+              </div>
+            </form>
+            <span v-else class="text-xs text-muted">El rellenado lo registra el administrador.</span>
+          </div>
+        </div>
+        <ul v-if="ultimosRellenos.length" class="refill-log">
+          <li v-for="a in ultimosRellenos" :key="a.id"><span class="font-mono">{{ a.fecha.startsWith(hoyISO()) ? a.fecha.slice(11) : `${a.fecha.slice(8, 10)}-${a.fecha.slice(5, 7)}` }}</span> {{ a.texto }}</li>
+        </ul>
       </div>
     </div>
 
@@ -78,6 +125,9 @@
           <p class="card-sub">Arrastra un pedido pagado a un furgón y día. En el teléfono: tócalo y luego toca la celda.</p>
         </div>
         <div class="week-nav">
+          <button class="btn btn-secondary btn-sm" @click="abrirNuevoFurgon">
+            <Plus :size="14" /> Agregar furgón
+          </button>
           <button class="btn btn-secondary btn-sm" :disabled="semana === 0" @click="semana--" aria-label="Semana anterior">
             <ChevronLeft :size="16" />
           </button>
@@ -174,18 +224,21 @@
                     :class="['cell-state', `st-${celda(v.id, d.fecha).estado}`]">
                     {{ celda(v.id, d.fecha).estado === 'en_ruta' ? 'En ruta' : 'Cerrado' }}
                   </span>
+                  <button v-if="celda(v.id, d.fecha).estado === 'finalizado' && d.fecha >= hoyISO()"
+                    class="cell-reopen" @click.stop="reabrir(celda(v.id, d.fecha).turno!)"
+                    :aria-label="`Reabrir la ruta de ${nombreCorto(v.modelo)} el ${d.subtitulo}`">Reabrir</button>
                 </div>
                 <div class="plan-bar small" :class="{ full: celda(v.id, d.fecha).planificado >= celda(v.id, d.fecha).capacidad }">
                   <span :style="{ width: `${pct(celda(v.id, d.fecha).planificado, celda(v.id, d.fecha).capacidad)}%` }"></span>
                 </div>
                 <div class="chips">
                   <span v-for="p in celda(v.id, d.fecha).pedidos" :key="p.id"
-                    :class="['chip', `chip-${p.estado}`]" :draggable="celda(v.id, d.fecha).editable"
+                    :class="['chip', `chip-${p.estado}`]" :draggable="chipEditable(celda(v.id, d.fecha).editable, p)"
                     @dragstart.stop="iniciarArrastre($event, p.id, 'turno')" @dragend="terminarArrastre"
                     :title="`${p.codigo} · ${p.clienteNombre} · ${p.comuna}`">
                     <span class="chip-text">{{ p.tipo === 'retiro' ? '↺ ' : '' }}{{ p.clienteNombre }}</span>
                     <span class="chip-qty">{{ p.tipo === 'retiro' ? p.retiroEnvases : p.cantidadBidones }}</span>
-                    <button v-if="celda(v.id, d.fecha).editable" class="chip-x" @click.stop="quitar(p.id)"
+                    <button v-if="chipEditable(celda(v.id, d.fecha).editable, p)" class="chip-x" @click.stop="quitar(p.id)"
                       :aria-label="`Quitar ${p.codigo} del día`">&times;</button>
                   </span>
                 </div>
@@ -268,16 +321,49 @@
         </div>
       </section>
     </div>
+
+    <!-- Nuevo furgón de la flota -->
+    <div v-if="nuevoFurgon" class="modal-overlay" @click.self="nuevoFurgon = null">
+      <form class="modal-content modal-sm" role="dialog" aria-modal="true" aria-labelledby="nf-titulo" @submit.prevent="guardarFurgon">
+        <div class="modal-header"><h3 id="nf-titulo">Agregar furgón</h3></div>
+        <div class="modal-body nf-body">
+          <div class="form-group">
+            <label for="nf-patente">Patente</label>
+            <input id="nf-patente" v-model="nuevoFurgon.patente" maxlength="15" required placeholder="ABCD-12" />
+          </div>
+          <div class="form-group">
+            <label for="nf-modelo">Nombre o modelo</label>
+            <input id="nf-modelo" v-model="nuevoFurgon.modelo" maxlength="100" required />
+          </div>
+          <div class="form-group">
+            <label for="nf-capacidad">Máximo diario (bidones)</label>
+            <input id="nf-capacidad" v-model.number="nuevoFurgon.capacidad" type="number" min="1" max="10000" required />
+          </div>
+          <div class="form-group">
+            <label for="nf-chofer">Chofer</label>
+            <select id="nf-chofer" v-model="nuevoFurgon.chofer">
+              <option value="">Primer chofer activo</option>
+              <option v-for="c in appStore.state.choferes" :key="c.usuario" :value="c.usuario">{{ c.nombre }}</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" @click="nuevoFurgon = null" class="btn btn-secondary">Cancelar</button>
+          <button class="btn btn-primary" :disabled="guardandoFurgon">Agregar furgón</button>
+        </div>
+      </form>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, MapPin, MapPinned, Truck } from 'lucide-vue-next';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Droplets, MapPin, MapPinned, Plus, RotateCcw, Truck } from 'lucide-vue-next';
 import CargaFurgonBar from '../../components/CargaFurgonBar.vue';
 import AguaNivel from '../../components/AguaNivel.vue';
 import { appStore } from '../../store/useAppStore';
 import { notificar } from '../../store/useToast';
+import { session } from '../../store/useSession';
 import { hoyISO } from '../../utils/formato';
 import type { Pedido, TurnoDespacho } from '../../types';
 
@@ -398,12 +484,17 @@ const planificadoHoy = computed(() => appStore.turnosDeHoy.value
   .filter(t => t.estado === 'preparacion')
   .reduce((acc, t) => acc + appStore.cargaPlanificada(t), 0));
 
+// La tarjeta muestra lo que hace el furgón ahora: una ruta de un día anterior sin cerrar se ve
+// (y se puede cerrar) aquí, igual que en la app del chofer; lo planificado para hoy queda a la espera
 const furgonesHoy = computed(() => vehiculos.value.map(vehiculo => {
-  const turno = appStore.turnoDe(vehiculo.id, hoyISO());
+  const { actual: turno, siguiente } = appStore.turnoVigente(vehiculo.id);
   const pedidos = turno ? appStore.pedidosDeTurno(turno) : [];
+  const deOtroDia = !!turno && turno.fecha !== hoyISO();
   return {
     vehiculo,
     turno,
+    deOtroDia,
+    esperaHoy: siguiente ? { paradas: appStore.pedidosDeTurno(siguiente).length, planificado: appStore.cargaPlanificada(siguiente) } : undefined,
     carga: turno ? appStore.cargaDeTurno(turno) : { total: 0, llenos: 0, vacios: 0, noDevueltos: 0, rotos: 0 },
     planificado: turno ? appStore.cargaPlanificada(turno) : 0,
     pedidos,
@@ -523,6 +614,65 @@ function clasificar(reporteId?: string) {
   if (reporteId) void guardar(() => appStore.clasificarRotura(reporteId), 'Rotura clasificada a la bodega de rotos.');
 }
 
+// Ruta cerrada de hoy (o futura): vuelve a bodega para agregarle pedidos; lo entregado no cambia
+function reabrir(turno: TurnoDespacho) {
+  void guardar(() => appStore.reabrirRuta(turno.id),
+    'Ruta reabierta: agrega pedidos y el chofer confirma la nueva carga en su app.');
+}
+
+// Lo ya entregado de una ruta reabierta no se mueve ni se quita
+const chipEditable = (editable: boolean, p: Pedido) => editable && p.estado === 'programado';
+
+// ---------------------------------------------------------------------------
+// Nuevo furgón
+// ---------------------------------------------------------------------------
+const nuevoFurgon = ref<{ patente: string; modelo: string; capacidad: number; chofer: string } | null>(null);
+const guardandoFurgon = ref(false);
+function abrirNuevoFurgon() {
+  nuevoFurgon.value = { patente: '', modelo: `Furgón ${vehiculos.value.length + 1}`, capacidad: 20, chofer: '' };
+}
+async function guardarFurgon() {
+  const datos = nuevoFurgon.value;
+  if (!datos) return;
+  const patente = datos.patente.trim().toUpperCase();
+  if (appStore.state.vehiculos.some(v => v.patente.toUpperCase() === patente)) {
+    notificar(`Ya existe un furgón con la patente ${patente}.`, 'error', 5000);
+    return;
+  }
+  guardandoFurgon.value = true;
+  const ok = await guardar(() => appStore.agregarVehiculo({ ...datos, patente }), `Furgón ${patente} agregado a la planificación.`);
+  guardandoFurgon.value = false;
+  if (ok) nuevoFurgon.value = null;
+}
+
+// ---------------------------------------------------------------------------
+// Rellenado en bodega central (vacíos sanitizados -> llenos)
+// ---------------------------------------------------------------------------
+const esAdministrador = computed(() => session.user?.rol === 'administrador');
+const faltanLlenos = computed(() => Math.max(0, planificadoHoy.value - inv.value.llenosCentral));
+const nivelBodega = computed(() => {
+  const total = inv.value.llenosCentral + inv.value.vaciosCentral;
+  return total ? inv.value.llenosCentral / total : 0;
+});
+const cantidadRelleno = ref(0);
+const rellenando = ref(false);
+// Sugiere lo que falta para hoy (o todos los vacíos) cada vez que cambian los saldos
+watch(() => [inv.value.vaciosCentral, faltanLlenos.value] as const, ([vacios, faltan]) => {
+  cantidadRelleno.value = Math.min(vacios, faltan > 0 ? faltan : vacios);
+}, { immediate: true });
+const ultimosRellenos = computed(() => appStore.state.actividad
+  .filter(a => a.texto.startsWith('Rellenados')).slice(0, 3));
+async function rellenar() {
+  const n = Math.floor(cantidadRelleno.value);
+  if (!(n >= 1 && n <= inv.value.vaciosCentral)) {
+    notificar(`Indica entre 1 y ${inv.value.vaciosCentral} bidones.`, 'error', 4000);
+    return;
+  }
+  rellenando.value = true;
+  await guardar(() => appStore.sanitizarYRecargar(n), `${n} bidones rellenados: pasan de vacíos a llenos en bodega.`);
+  rellenando.value = false;
+}
+
 async function liquidar(turnoId: string) {
   try {
     const r = await appStore.liquidarRetornoFurgonCentral(turnoId);
@@ -607,6 +757,17 @@ async function liquidar(turnoId: string) {
   display: flex;
   justify-content: space-between;
   font-size: 0.86rem;
+}
+
+.fleet-aviso {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fef9c3;
+  border: 1px solid #facc15;
+  color: #422006;
+  font-size: 0.8rem;
+  line-height: 1.4;
 }
 
 .fleet-foot {
@@ -1125,5 +1286,59 @@ async function liquidar(turnoId: string) {
   .order-card {
     flex: 1 1 140px;
   }
+}
+.cell-reopen {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--zun-border);
+  background: #fff;
+  color: var(--am-petroleo);
+  cursor: pointer;
+}
+
+.cell-reopen:hover {
+  border-color: var(--am-petroleo);
+}
+
+.refill-form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.refill-row {
+  display: flex;
+  gap: 8px;
+}
+
+.refill-row input {
+  width: 80px;
+  padding: 6px 10px;
+  font-family: var(--font-mono);
+}
+
+.refill-log {
+  margin: 0;
+  padding: 8px 0 0;
+  list-style: none;
+  border-top: 1px solid var(--zun-border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.78rem;
+  color: var(--zun-gris-dark);
+}
+
+.refill-log .font-mono {
+  margin-right: 6px;
+}
+
+.nf-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 </style>

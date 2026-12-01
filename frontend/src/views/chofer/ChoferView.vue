@@ -79,6 +79,11 @@
 
       <!-- ===================== EN RUTA ===================== -->
       <main v-else-if="etapa === 'ruta'" class="screen">
+        <!-- Ruta de un día anterior aún abierta: la planificación de hoy queda a la espera -->
+        <p v-if="avisoSiguiente" class="note note-warn">
+          <CalendarClock :size="16" />
+          <span>{{ avisoSiguiente }}</span>
+        </p>
         <!-- Progreso por paradas -->
         <div class="progress">
           <div class="progress-label">
@@ -282,7 +287,7 @@ import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { cerrarSesion, session } from '../../store/useSession';
 import {
-  AlertTriangle, ArrowLeft, Check, LogOut, DoorClosed, Map as MapIcon, MapPin, Navigation, PackageOpen, Phone, Play, ShieldAlert,
+  AlertTriangle, ArrowLeft, CalendarClock, Check, LogOut, DoorClosed, Map as MapIcon, MapPin, Navigation, PackageOpen, Phone, Play, ShieldAlert,
   Route, Warehouse, Wifi, WifiOff
 } from 'lucide-vue-next';
 import paisaje from '../../assets/aguamantra-paisaje.jpg';
@@ -331,9 +336,19 @@ watch(furgones, lista => {
   if (!lista.some(f => f.id === vehiculoId.value) && lista.length) vehiculoId.value = lista[0].id;
 });
 
-const turno = computed(() =>
-  appStore.state.turnos.find(t => t.vehiculoId === vehiculoId.value && t.estado === 'en_ruta') ??
-  appStore.turnoDe(vehiculoId.value, hoyISO()));
+// La ruta en curso manda aunque haya salido otro día; el turno de hoy espera a que se cierre
+const vigente = computed(() => appStore.turnoVigente(vehiculoId.value));
+const turno = computed(() => vigente.value.actual);
+const turnoSiguiente = computed(() => vigente.value.siguiente);
+const avisoSiguiente = computed(() => {
+  const t = turno.value;
+  const s = turnoSiguiente.value;
+  if (!t || !s) return '';
+  const pedidos = appStore.pedidosDeTurno(s);
+  const llenos = pedidos.reduce((acc, p) => acc + p.cantidadBidones, 0);
+  const dia = `${t.fecha.slice(8, 10)}-${t.fecha.slice(5, 7)}`;
+  return `Esta ruta salió el ${dia}. Hoy tienes ${pedidos.length} parada${pedidos.length === 1 ? '' : 's'} (${llenos} llenos) planificadas: ciérrala en bodega para cargarlas.`;
+});
 
 async function cambiarConexion() {
   try {

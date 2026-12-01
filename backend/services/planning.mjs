@@ -184,11 +184,21 @@ export async function planOrder(db, user, id, body) {
     await resetRoute(db, current.turno_id);
     await dropEmptyTurn(db, current.turno_id);
   }
-  await db.query('INSERT INTO parada(turno_id,pedido_id,cantidad) VALUES ($1,$2,$3)', [
-    turn.id,
-    id,
-    remaining,
-  ]);
+  // En una ruta reabierta el pedido puede volver a la misma ruta (p. ej. un ausente reprogramado):
+  // se reutiliza su parada anterior, porque cada pedido tiene una sola parada por ruta
+  const reused = await rows(
+    db,
+    `UPDATE parada SET estado='planificada',cantidad=$3,entregados=0,rotos=0,vacios=0,aceptacion_parcial=FALSE
+     WHERE turno_id=$1 AND pedido_id=$2 AND estado='reprogramada' RETURNING id`,
+    [turn.id, id, remaining],
+  );
+  if (!reused.length) {
+    await db.query('INSERT INTO parada(turno_id,pedido_id,cantidad) VALUES ($1,$2,$3)', [
+      turn.id,
+      id,
+      remaining,
+    ]);
+  }
   await resetRoute(db, turn.id);
   await db.query('UPDATE pedido SET fecha_promesa=$1 WHERE id_pedido=$2', [fecha, id]);
   await audit(db, user, current ? 'Mover pedido de turno' : 'Planificar pedido', id, {

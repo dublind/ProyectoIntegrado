@@ -203,3 +203,29 @@ describe('Acciones del panel llaman a la API', () => {
     await expect(appStore.desasignarPedido('5')).rejects.toThrow('no caben 2 más');
   });
 });
+
+describe('Turno vigente del furgón (app del chofer y tarjeta de hoy)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('una ruta de otro día sin cerrar manda y lo planificado para hoy queda como siguiente', async () => {
+    const { hoyISO } = await import('../utils/formato');
+    const hoy = hoyISO();
+    const ayer = hoyISO(new Date(Date.now() - 86400000));
+    const estado = api({
+      turnos: [turno(1, 'en_ruta', { fecha: `${ayer}T00:00:00.000Z` }), turno(2, 'preparacion', { fecha: `${hoy}T00:00:00.000Z` })],
+      paradasTurnos: [parada(1, 1, 1, 'en_ruta'), parada(2, 2, 2, 'planificada', { cantidad: 4 }), parada(3, 2, 3, 'planificada')]
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => estado }) as Response));
+    const { appStore } = await import('./useAppStore');
+    await appStore.recargar();
+    const { actual, siguiente } = appStore.turnoVigente('1');
+    expect(actual?.id).toBe('1');
+    expect(siguiente?.id).toBe('2');
+    expect(appStore.cargaPlanificada(siguiente!)).toBe(6);
+
+    // Cerrada la ruta anterior, el chofer ve directamente la carga de hoy
+    estado.turnos[0].estado = 'finalizado';
+    await appStore.recargar();
+    expect(appStore.turnoVigente('1')).toEqual({ actual: expect.objectContaining({ id: '2' }), siguiente: undefined });
+  });
+});

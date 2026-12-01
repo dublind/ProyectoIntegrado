@@ -11,7 +11,18 @@ import { receiveMessages, verifySignature, verifySubscription } from './services
 export function createServer(db, options = {}) {
   const sessions = new Map(),
     attempts = new Map();
-  return http.createServer(async (req, res) => {
+  // Canal en vivo (Server-Sent Events): cada cambio confirmado avisa a los navegadores conectados
+  // para que vuelvan a leer el estado al instante (rutas de hoy y de la semana, app del chofer)
+  const listeners = new Set();
+  const broadcast = (recurso) => {
+    const message = `event: cambio\ndata: ${JSON.stringify({ recurso, en: Date.now() })}\n\n`;
+    for (const listener of listeners) listener.res.write(message);
+  };
+  const heartbeat = setInterval(() => {
+    for (const listener of listeners) listener.res.write(': latido\n\n');
+  }, 25000);
+  heartbeat.unref();
+  const server = http.createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'same-origin');
@@ -107,7 +118,9 @@ export function createServer(db, options = {}) {
           process.env.WHATSAPP_APP_SECRET,
           req.socket.remoteAddress,
         );
-        return send(200, await db.transaction((tx) => receiveMessages(tx, body)));
+        const received = await db.transaction((tx) => receiveMessages(tx, body));
+        broadcast('requests');
+        return send(200, received);
       }
       if (url.pathname === '/api/auth/login') {
         fail(method !== 'POST', 'Método no permitido', 405);
@@ -155,11 +168,25 @@ export function createServer(db, options = {}) {
       if (url.pathname === '/api/auth/logout') {
         fail(method !== 'POST', 'Método no permitido', 405);
         sessions.delete(token);
+        for (const listener of listeners) if (listener.token === token) listener.res.end();
         res.setHeader(
           'Set-Cookie',
           `pi_session=; HttpOnly; SameSite=Strict; Path=/api; Max-Age=0${secure}`,
         );
         return send(200, { ok: true });
+      }
+      if (url.pathname === '/api/events') {
+        fail(method !== 'GET', 'Método no permitido', 405);
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          Connection: 'keep-alive',
+          'X-Accel-Buffering': 'no',
+        });
+        res.write('retry: 3000\n\n');
+        const listener = { res, token };
+        listeners.add(listener);
+        req.on('close', () => listeners.delete(listener));
+        return;
       }
       fail(!['GET', 'POST', 'PATCH', 'DELETE'].includes(method), 'Método no permitido', 405);
       const result = await db.transaction((tx) =>
@@ -172,6 +199,7 @@ export function createServer(db, options = {}) {
           options,
         ),
       );
+      if (method !== 'GET') broadcast(url.pathname.split('/')[2]);
       // Exportaciones (PBI 75): descarga de archivo CSV en vez de JSON
       if (result?.file) {
         res.writeHead(200, {
@@ -190,6 +218,19 @@ export function createServer(db, options = {}) {
       send(500, { error: 'No se pudo completar la operación' });
     }
   });
+  // Al apagar, cerrar los canales abiertos para que server.close() no quede esperando
+  server.on('close', () => {
+    clearInterval(heartbeat);
+    for (const listener of listeners) listener.res.end();
+    listeners.clear();
+  });
+  const close = server.close.bind(server);
+  server.close = (callback) => {
+    for (const listener of listeners) listener.res.end();
+    listeners.clear();
+    return close(callback);
+  };
+  return server;
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {

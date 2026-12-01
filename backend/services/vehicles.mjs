@@ -71,6 +71,9 @@ export async function handleVehicles(db, user, method, id, action, body) {
           'UPDATE vehiculo SET patente=$1,modelo=$2,capacidad=$3,chofer=COALESCE($5,chofer) WHERE id=$4 RETURNING *',
           [...params, id, chofer],
         );
-  await audit(db, user, 'Guardar vehículo', vehicle.id, { capacidad: capacity });
+  await audit(db, user, 'Guardar vehículo', vehicle.id, {
+    capacidad: capacity,
+    ...(method === 'POST' ? { nuevo: true, patente: vehicle.patente } : {}),
+  });
   return vehicle;
 }

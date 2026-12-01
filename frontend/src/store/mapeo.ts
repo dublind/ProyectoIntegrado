@@ -31,6 +31,7 @@ export interface EstadoUI {
   actividad: Actividad[];
   inconsistencias: Row[];
   rotosEnBodegaDeRotos: number;
+  choferes: { usuario: string; nombre: string }[]; // choferes activos para asignar a un furgón
 }
 
 const num = (v: unknown) => Number(v ?? 0) || 0;
@@ -116,12 +117,13 @@ function textoActividad(a: Row, pedidos: Map<number, Row>): { texto: string; tip
     case 'Registrar retiro': return { texto: `Retiro de ${num(d.empties)} envase(s) en ${pedido(d.pedido)}.`, tipo: 'exito' };
     case 'Cliente ausente': return { texto: `Cliente ausente en ${d.pedido ? pedido(d.pedido) : 'una parada'}. Coordinar regreso.`, tipo: 'error' };
     case 'Reprogramar ausencia': return { texto: `${pedido(a.entidad)}: reintento ${d.cuando === 'hoy' ? 'hoy' : 'en otro día'}.`, tipo: 'info' };
+    case 'Reabrir turno': return { texto: 'Ruta cerrada reabierta para agregar pedidos.', tipo: 'alerta' };
     case 'Cerrar turno': return { texto: `Ruta cerrada en bodega: ${num(d.vacios)} vacíos y ${num(d.llenos)} llenos ingresados.`, tipo: 'exito' };
     case 'Clasificar roto': return { texto: `Rotura clasificada a la bodega de rotos (reporte ${a.entidad}).`, tipo: 'info' };
     case 'Programar retiro': return { texto: `Retiro de ${num(d.cantidad)} envase(s) queda por planificar.`, tipo: 'info' };
-    case 'Movimiento de inventario': return { texto: a.entidad === 'fill' ? `Embotellados ${num(d.cantidad)} vacíos.` : a.entidad === 'writeoff' ? `Baja física de ${num(d.cantidad)} roto(s).` : `Ingreso de ${num(d.cantidad)} envases.`, tipo: 'info' };
+    case 'Movimiento de inventario': return { texto: a.entidad === 'fill' ? `Rellenados ${num(d.cantidad)} bidones vacíos: pasan a llenos en bodega.` : a.entidad === 'writeoff' ? `Baja física de ${num(d.cantidad)} roto(s).` : `Ingreso de ${num(d.cantidad)} envases.`, tipo: 'info' };
     case 'Baja de no retornados': return { texto: `Baja por no retorno de ${num(d.cantidad)} envase(s).`, tipo: 'alerta' };
-    case 'Guardar vehículo': return { texto: `Capacidad diaria actualizada: ${num(d.capacidad)} bidones.`, tipo: 'info' };
+    case 'Guardar vehículo': return { texto: d.nuevo ? `Nuevo furgón ${d.patente ?? ''} con capacidad de ${num(d.capacidad)} bidones.` : `Capacidad diaria actualizada: ${num(d.capacidad)} bidones.`, tipo: 'info' };
     case 'Autorizar pedido': return { texto: `${pedido(a.entidad)} autorizado ${d.decision === 'SIN_RETORNO' ? 'sin retorno' : 'con retorno'}.`, tipo: 'info' };
     default: return null; // registros técnicos (revisión de plazos, guardar cliente o dirección...)
   }
@@ -216,7 +218,8 @@ export function mapearEstado(api: Row, hoy = hoyISO()): EstadoUI {
     const o = pedidosPorId.get(Number(s.pedido_id)) ?? s;
     const v = base(o);
     const resuelta = !SIN_RESOLVER.includes(s.estado);
-    const estado: EstadoPedido = t?.estado === 'preparacion' ? 'programado' : ESTADO_PARADA[s.estado] ?? 'programado';
+    // En una ruta reabierta lo ya entregado conserva su estado; solo lo nuevo queda programado
+    const estado: EstadoPedido = t?.estado === 'preparacion' && !resuelta ? 'programado' : ESTADO_PARADA[s.estado] ?? 'programado';
     const retiro = v.tipo === 'retiro';
     const noDevueltos = !retiro && resuelta ? Math.max(0, num(s.entregados) - num(s.vacios)) : 0;
     return {
@@ -425,7 +428,8 @@ export function mapearEstado(api: Row, hoy = hoyISO()): EstadoUI {
   return {
     clientes, pedidos, vehiculos, cuentasBancarias, registrosEnvases, roturasBodega, notificacionesInternas,
     turnos, paradas, inventario, actividad, inconsistencias: api.inconsistencias ?? [],
-    rotosEnBodegaDeRotos: num(stock.rotosEnBodegaDeRotos)
+    rotosEnBodegaDeRotos: num(stock.rotosEnBodegaDeRotos),
+    choferes: [...choferes].map(([usuario, nombre]) => ({ usuario, nombre }))
   };
 }
 
