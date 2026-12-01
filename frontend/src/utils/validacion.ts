@@ -7,7 +7,14 @@ export interface DatosPedidoForm {
   telefono: string;
   direccion: string;
   comuna: string;
-  cantidadBidones: number;
+  cantidades: number[]; // bidones de cada formato (20 L, 10 L); un formato puede ir en 0
+}
+
+// Solo dígitos: un bidón no se fracciona (7,5 o 7.1 no son cantidades reales)
+// (al pegar "7,5" queda la parte entera, 7; lo que no empieza con un dígito queda en 0)
+export function cantidadEntera(valor: unknown): number {
+  const digitos = /^\s*(\d+)/.exec(String(valor ?? ''))?.[1];
+  return digitos ? Math.min(Number(digitos), 999) : 0;
 }
 
 export type ErroresPedido = Partial<Record<keyof DatosPedidoForm, string>>;
@@ -52,10 +59,11 @@ export function validarCampoPedido(campo: keyof DatosPedidoForm, datos: DatosPed
     case 'comuna':
       if (!datos.comuna.trim()) return 'Selecciona la comuna de entrega.';
       return buscarComuna(datos.comuna) ? undefined : 'Comuna fuera de la zona de cobertura.';
-    case 'cantidadBidones': {
-      const n = Number(datos.cantidadBidones);
-      if (!Number.isInteger(n) || n < 1) return 'La cantidad debe ser al menos 1 bidón.';
-      if (n > 50) return 'Máximo 50 bidones por pedido.';
+    case 'cantidades': {
+      const cantidades = datos.cantidades.map(Number);
+      if (cantidades.some(n => !Number.isInteger(n) || n < 0)) return 'Usa números enteros, sin decimales.';
+      if (cantidades.reduce((a, n) => a + n, 0) < 1) return 'Indica al menos 1 bidón de 20 L o de 10 L.';
+      if (cantidades.some(n => n > 50)) return 'Máximo 50 bidones por formato.';
       return undefined;
     }
   }
@@ -63,7 +71,7 @@ export function validarCampoPedido(campo: keyof DatosPedidoForm, datos: DatosPed
 
 export function validarPedido(datos: DatosPedidoForm): ErroresPedido {
   const errores: ErroresPedido = {};
-  (['nombre', 'telefono', 'direccion', 'comuna', 'cantidadBidones'] as const).forEach(campo => {
+  (['nombre', 'telefono', 'direccion', 'comuna', 'cantidades'] as const).forEach(campo => {
     const msg = validarCampoPedido(campo, datos);
     if (msg) errores[campo] = msg;
   });

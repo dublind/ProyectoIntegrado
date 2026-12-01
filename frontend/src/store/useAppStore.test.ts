@@ -216,6 +216,34 @@ describe('Formatos de bidón (20 L y 10 L)', () => {
 describe('Acciones del panel llaman a la API', () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it('20 L y 10 L en el mismo formulario crean dos pedidos y el delivery se cobra una vez', async () => {
+    const llamadas: { url: string; body: Row }[] = [];
+    let siguiente = 40;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      const body = init.body ? JSON.parse(String(init.body)) : undefined;
+      llamadas.push({ url, body });
+      const datos = url.endsWith('/state') ? api() : url.endsWith('/orders') ? { id_pedido: siguiente++ } : { ok: true };
+      return { ok: true, status: 200, json: async () => datos } as Response;
+    }));
+    const { appStore } = await import('./useAppStore');
+    await appStore.recargar();
+    const pedidos = await appStore.crearPedidos({
+      clienteId: '1', nombre: 'Carolina', telefono: '+56987654321', direccion: 'Av. Providencia 1245', comuna: 'Providencia',
+      lineas: [{ productoId: '1', cantidad: 3 }, { productoId: '2', cantidad: 4 }, { productoId: '3', cantidad: 0 }],
+      medioPago: 'webpay'
+    });
+    const ordenes = llamadas.filter(l => l.url === '/api/orders').map(l => l.body);
+    expect(ordenes).toEqual([
+      expect.objectContaining({ cantidad: 3, id_producto: 1, con_recargo: true }),
+      expect.objectContaining({ cantidad: 4, id_producto: 2, con_recargo: false })
+    ]);
+    expect(pedidos.map(p => p.codigo)).toEqual(['PED-40', 'PED-41']);
+    await expect(appStore.crearPedidos({
+      clienteId: '1', nombre: 'Carolina', telefono: '+56987654321', direccion: 'Av. Providencia 1245', comuna: 'Providencia',
+      lineas: [{ productoId: '1', cantidad: 7.5 }], medioPago: 'webpay'
+    })).rejects.toThrow('enteros');
+  });
+
   it('embotellación y cambio de precio van por formato', async () => {
     const llamadas: { url: string; method: string; body: unknown }[] = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {

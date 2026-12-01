@@ -93,33 +93,42 @@
           </div>
         </div>
 
-        <!-- Formato del bidón: precio y nombre vienen del catálogo del servidor -->
-        <fieldset class="formato-grupo">
-          <legend>Formato</legend>
-          <div class="formato-opciones">
-            <label v-for="f in formatos" :key="f.id" :class="['formato-opcion', { activo: form.productoId === f.id }]">
-              <input v-model="form.productoId" type="radio" name="np-formato" :value="f.id" />
-              <span class="formato-litros">{{ f.litros }} L</span>
-              <span class="formato-precio font-mono">{{ formatCLP(f.precio) }}</span>
-            </label>
+        <!-- Cantidad por formato, lado a lado: 20 L y 10 L (precio del catálogo del servidor) -->
+        <fieldset :class="['cantidades-grupo', { 'has-error': errores.cantidades }]">
+          <legend>Cantidad de bidones</legend>
+          <div class="cantidades-grid">
+            <div v-for="f in formatos" :key="f.id" :class="['cantidad-formato', { activo: (form.cantidades[f.id] ?? 0) > 0 }]">
+              <label :for="`np-cantidad-${f.litros}`" class="cantidad-titulo">
+                <span class="formato-litros">{{ f.litros }} L</span>
+                <span class="formato-precio font-mono">{{ formatCLP(f.precio) }} c/u</span>
+              </label>
+              <div class="stepper">
+                <button type="button" class="stepper-btn" :disabled="!(form.cantidades[f.id] > 0)"
+                  :aria-label="`Quitar un bidón de ${f.litros} L`" @click="sumar(f.id, -1)">−</button>
+                <input :id="`np-cantidad-${f.litros}`" :value="form.cantidades[f.id] ?? 0" type="text"
+                  inputmode="numeric" pattern="[0-9]*" maxlength="2" autocomplete="off"
+                  :aria-invalid="!!errores.cantidades"
+                  :aria-describedby="errores.cantidades ? 'np-cantidad-error' : undefined"
+                  @keydown="soloDigitos" @input="escribir(f.id, $event)" @focus="seleccionar"
+                  @blur="normalizar(f.id, $event)" />
+                <button type="button" class="stepper-btn" :disabled="(form.cantidades[f.id] ?? 0) >= 50"
+                  :aria-label="`Agregar un bidón de ${f.litros} L`" @click="sumar(f.id, 1)">+</button>
+              </div>
+            </div>
           </div>
+          <span v-if="errores.cantidades" id="np-cantidad-error" class="field-error" role="alert">
+            <CircleAlert :size="14" /> {{ errores.cantidades }}
+          </span>
+          <span v-else-if="lineas.length > 1" class="field-hint">
+            Se crean dos pedidos, uno por formato. El delivery se cobra una sola vez.
+          </span>
           <span v-if="!formatos.length" class="field-error" role="alert">
             <CircleAlert :size="14" /> No hay formatos a la venta. Revisa el inventario.
           </span>
         </fieldset>
 
         <div class="form-row">
-          <div :class="['form-group', { 'has-error': errores.cantidadBidones }]">
-            <label for="np-cantidad">Cantidad de bidones ({{ formatoElegido?.litros ?? 20 }} L)</label>
-            <input id="np-cantidad" v-model.number="form.cantidadBidones" type="number" min="1" max="50"
-              :aria-invalid="!!errores.cantidadBidones"
-              :aria-describedby="errores.cantidadBidones ? 'np-cantidad-error' : undefined"
-              @blur="validarCampo('cantidadBidones')" @input="limpiarSiCorrige('cantidadBidones')" />
-            <span v-if="errores.cantidadBidones" id="np-cantidad-error" class="field-error" role="alert">
-              <CircleAlert :size="14" /> {{ errores.cantidadBidones }}
-            </span>
-          </div>
-          <div class="form-group">
+          <div class="form-group medio-pago">
             <label for="np-pago">Medio de pago</label>
             <select id="np-pago" v-model="form.medioPago">
               <option value="webpay">Link Webpay Plus</option>
@@ -129,9 +138,13 @@
         </div>
 
         <div class="form-summary">
-          <div class="summary-line">
-            <span>{{ Number(form.cantidadBidones) || 0 }} bidón(es) de {{ formatoElegido?.litros ?? 20 }} L × {{ formatCLP(precioUnitario) }}</span>
-            <span class="font-mono">{{ formatCLP(subtotal) }}</span>
+          <div v-for="l in lineas" :key="l.formato.id" class="summary-line">
+            <span>{{ l.cantidad }} bidón(es) de {{ l.formato.litros }} L × {{ formatCLP(l.formato.precio) }}</span>
+            <span class="font-mono">{{ formatCLP(l.cantidad * l.formato.precio) }}</span>
+          </div>
+          <div v-if="!lineas.length" class="summary-line">
+            <span>Sin bidones</span>
+            <span class="font-mono">{{ formatCLP(0) }}</span>
           </div>
           <div class="summary-line">
             <span>Delivery {{ form.comuna ? `· ${form.comuna}` : '' }}</span>
@@ -161,7 +174,7 @@ import { appStore } from '../store/useAppStore';
 import { notificar } from '../store/useToast';
 import { formatCLP } from '../utils/formato';
 import { buscarComuna, comunasPorTramo, recargoDelivery } from '../utils/comunas';
-import { normalizarTelefono, validarCampoPedido, validarPedido } from '../utils/validacion';
+import { cantidadEntera, normalizarTelefono, validarCampoPedido, validarPedido } from '../utils/validacion';
 import type { DatosPedidoForm, ErroresPedido } from '../utils/validacion';
 
 const emit = defineEmits<{ cerrar: [] }>();
@@ -176,24 +189,53 @@ const form = reactive({
   telefono: '',
   direccion: '',
   comuna: 'Providencia',
-  cantidadBidones: 2,
-  productoId: '',
+  cantidades: {} as Record<string, number>, // bidones por formato (id del catálogo → cantidad entera)
   medioPago: 'webpay' as 'webpay' | 'transferencia'
 });
 const errores = reactive<ErroresPedido>({});
 
-// Formatos a la venta; por omisión el de 20 L (o el primero disponible)
+// Formatos a la venta (20 L primero); por omisión 2 bidones de 20 L y 0 de los demás
 const formatos = computed(() => appStore.formatosActivos.value);
-const formatoPorOmision = () => (formatos.value.find(f => f.litros === 20) ?? formatos.value[0])?.id ?? '';
-form.productoId = formatoPorOmision();
-watch(formatos, () => {
-  if (!formatos.value.some(f => f.id === form.productoId)) form.productoId = formatoPorOmision();
-});
-const formatoElegido = computed(() => formatos.value.find(f => f.id === form.productoId));
-// Referencial: el servidor fija el precio final desde su catálogo
-const precioUnitario = computed(() => formatoElegido.value?.precio ?? 0);
-const subtotal = computed(() => (Number(form.cantidadBidones) || 0) * precioUnitario.value);
+let iniciado = false;
+watch(formatos, lista => {
+  if (!iniciado && lista.length) {
+    iniciado = true;
+    const principal = lista.find(f => f.litros === 20) ?? lista[0];
+    form.cantidades[principal.id] = form.cantidades[principal.id] ?? 2;
+  }
+  lista.forEach(f => (form.cantidades[f.id] = form.cantidades[f.id] ?? 0));
+}, { immediate: true });
+
+// Un pedido por formato con cantidad; el precio es referencial (el servidor lo fija desde su catálogo)
+const lineas = computed(() => formatos.value
+  .map(formato => ({ formato, cantidad: form.cantidades[formato.id] ?? 0 }))
+  .filter(l => l.cantidad > 0));
+const subtotal = computed(() => lineas.value.reduce((n, l) => n + l.cantidad * l.formato.precio, 0));
 const recargo = computed(() => recargoDelivery(form.comuna));
+
+// Entrada solo numérica: se ignoran puntos, comas, signos y la "e" de notación científica
+function soloDigitos(e: KeyboardEvent) {
+  if (e.key.length === 1 && !/\d/.test(e.key) && !e.ctrlKey && !e.metaKey) e.preventDefault();
+}
+function escribir(productoId: string, e: Event) {
+  const input = e.target as HTMLInputElement;
+  const n = cantidadEntera(input.value);
+  form.cantidades[productoId] = n;
+  // Al pegar "7,5" o "7.1" queda solo la parte entera escrita como dígitos
+  if (input.value !== '' && input.value !== String(n)) input.value = String(n);
+  // Sobre el máximo se avisa en el momento (no se recorta en silencio)
+  if (n > 50) validarCampo('cantidades');
+  else limpiarSiCorrige('cantidades');
+}
+function normalizar(productoId: string, e: Event) {
+  (e.target as HTMLInputElement).value = String(form.cantidades[productoId] ?? 0);
+  validarCampo('cantidades');
+}
+function sumar(productoId: string, delta: number) {
+  form.cantidades[productoId] = Math.min(50, Math.max(0, (form.cantidades[productoId] ?? 0) + delta));
+  limpiarSiCorrige('cantidades');
+}
+const seleccionar = (e: FocusEvent) => (e.target as HTMLInputElement).select();
 
 const deudaCliente = computed(() => (form.clienteId ? appStore.retirosPendientesCliente(form.clienteId) : 0));
 const bajasCliente = computed(() => (form.clienteId ? appStore.bajasNoRetornoCliente(form.clienteId) : 0));
@@ -204,7 +246,7 @@ function datosForm(): DatosPedidoForm {
     telefono: form.telefono,
     direccion: form.direccion,
     comuna: form.comuna,
-    cantidadBidones: form.cantidadBidones
+    cantidades: formatos.value.map(f => form.cantidades[f.id] ?? 0)
   };
 }
 
@@ -238,48 +280,52 @@ function onClienteSeleccionado() {
   // Normaliza al nombre del catálogo (ej: "santiago" → "Santiago Centro") para que el selector lo muestre
   form.comuna = buscarComuna(cli.comuna)?.nombre ?? '';
   if (cli.ultimoPedido) {
-    form.cantidadBidones = cli.ultimoPedido.cantidadBidones;
-    // Repite el formato del último pedido si sigue a la venta
-    const ultimo = cli.ultimoPedido.productoId;
-    if (ultimo && formatos.value.some(f => f.id === ultimo)) form.productoId = ultimo;
+    // Repite cantidad y formato del último pedido si ese formato sigue a la venta
+    const ultimo = cli.ultimoPedido.productoId ?? formatos.value.find(f => f.litros === 20)?.id;
+    if (ultimo && formatos.value.some(f => f.id === ultimo)) {
+      formatos.value.forEach(f => (form.cantidades[f.id] = 0));
+      form.cantidades[ultimo] = Math.min(50, cli.ultimoPedido.cantidadBidones);
+    }
   }
   (Object.keys(errores) as (keyof DatosPedidoForm)[]).forEach(k => (errores[k] = undefined));
 }
 
 async function guardar() {
   const resultado = validarPedido(datosForm());
-  (['nombre', 'telefono', 'direccion', 'comuna', 'cantidadBidones'] as const).forEach(k => {
+  (['nombre', 'telefono', 'direccion', 'comuna', 'cantidades'] as const).forEach(k => {
     errores[k] = resultado[k];
   });
 
-  const primerError = (['nombre', 'telefono', 'direccion', 'comuna', 'cantidadBidones'] as const).find(k => resultado[k]);
+  const primerError = (['nombre', 'telefono', 'direccion', 'comuna', 'cantidades'] as const).find(k => resultado[k]);
   if (primerError) {
     // Lleva el foco al primer campo con error, sin ventanas emergentes
     await nextTick();
     const ids: Record<string, string> = {
-      nombre: 'np-nombre', telefono: 'np-telefono', direccion: 'np-direccion', comuna: 'np-comuna', cantidadBidones: 'np-cantidad'
+      nombre: 'np-nombre', telefono: 'np-telefono', direccion: 'np-direccion', comuna: 'np-comuna',
+      cantidades: `np-cantidad-${formatos.value[0]?.litros ?? 20}`
     };
     document.getElementById(ids[primerError])?.focus();
     return;
   }
 
-  if (guardando.value || !form.productoId) return;
+  if (guardando.value || !lineas.value.length) return;
   guardando.value = true;
   try {
-    const pedido = await appStore.crearPedido({
+    const pedidos = await appStore.crearPedidos({
       clienteId: form.clienteId || undefined,
       nombre: form.nombre,
       telefono: form.telefono,
       direccion: form.direccion,
       comuna: form.comuna,
-      cantidadBidones: form.cantidadBidones,
-      productoId: form.productoId,
+      lineas: lineas.value.map(l => ({ productoId: l.formato.id, cantidad: l.cantidad })),
       medioPago: form.medioPago
     });
-    if (pedido.requiereAutorizacion) {
-      notificar(`Pedido ${pedido.codigo} creado. El cliente tiene envases no retornados: lo autoriza el administrativo.`, 'info', 6000);
+    const codigos = pedidos.map(p => p.codigo).join(' y ');
+    const texto = pedidos.length > 1 ? `Pedidos ${codigos} creados` : `Pedido ${codigos} creado`;
+    if (pedidos.some(p => p.requiereAutorizacion)) {
+      notificar(`${texto}. El cliente tiene envases no retornados: lo autoriza el administrativo.`, 'info', 6000);
     } else {
-      notificar(`Pedido ${pedido.codigo} creado. Promesa al cliente: "Su pedido será entregado mañana".`, 'exito');
+      notificar(`${texto}. Promesa al cliente: "Su pedido será entregado mañana".`, 'exito');
     }
     emit('cerrar');
   } catch (err) {
@@ -358,60 +404,108 @@ async function guardar() {
   font-weight: 800;
 }
 
-.formato-grupo {
+.cantidades-grupo {
   border: 0;
   padding: 0;
   margin: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.formato-grupo legend {
+.cantidades-grupo legend {
   font-size: 0.84rem;
   font-weight: 600;
   color: var(--zun-gris-dark);
   margin-bottom: 8px;
 }
 
-.formato-opciones {
+.cantidades-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 10px;
 }
 
-.formato-opcion {
-  position: relative;
+/* Una tarjeta por formato: título con precio y contador − / + */
+.cantidad-formato {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 12px 16px;
+  gap: 12px;
+  padding: 10px 12px 10px 16px;
   border: 1px solid var(--zun-border);
   border-radius: var(--radius-sm);
   background: var(--zun-blanco);
-  cursor: pointer;
   transition: border-color 0.15s, background-color 0.15s;
 }
 
-.formato-opcion input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.formato-opcion:hover {
-  border-color: var(--acento);
-}
-
-.formato-opcion:has(input:focus-visible) {
-  outline: 2px solid var(--acento);
-  outline-offset: 2px;
-}
-
-.formato-opcion.activo {
+.cantidad-formato.activo {
   border-color: var(--acento);
   background: var(--acento-suave);
+}
+
+.cantidades-grupo.has-error .cantidad-formato {
+  border-color: var(--zun-rojo);
+}
+
+.cantidad-titulo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: pointer;
+}
+
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.stepper input {
+  width: 48px;
+  height: 36px;
+  padding: 0;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: 700;
+  border: 1px solid var(--zun-border);
+  border-radius: 6px;
+  background: var(--zun-blanco);
+  color: var(--zun-negro);
+}
+
+.stepper input:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 1px;
+}
+
+.stepper-btn {
+  width: 32px;
+  height: 36px;
+  border: 1px solid var(--zun-border);
+  border-radius: 6px;
+  background: var(--zun-blanco);
+  color: var(--zun-negro);
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.stepper-btn:hover:not(:disabled) {
+  border-color: var(--acento);
+  color: var(--acento);
+}
+
+.stepper-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.medio-pago {
+  max-width: 280px;
 }
 
 .formato-litros {

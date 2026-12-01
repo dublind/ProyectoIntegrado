@@ -357,16 +357,23 @@ class AppStore {
   // Acciones del administrativo
   // ==========================================================================
 
-  async crearPedido(datos: {
+  /**
+   * Crea un pedido por cada formato con cantidad (20 L y 10 L van en pedidos separados, cada uno con
+   * su stock y su precio). El delivery se cobra una sola vez: va en el primer pedido.
+   */
+  async crearPedidos(datos: {
     clienteId?: string;
     nombre: string;
     telefono: string;
     direccion: string;
     comuna: string;
-    cantidadBidones: number;
-    productoId: string;
+    lineas: { productoId: string; cantidad: number }[];
     medioPago: MedioPago;
-  }): Promise<Pedido> {
+  }): Promise<Pedido[]> {
+    if (this.state.modoOffline) throw new Error('Sin conexión: esta acción necesita internet.');
+    const lineas = datos.lineas.filter(l => l.cantidad > 0);
+    if (!lineas.length) throw new Error('Indica al menos 1 bidón.');
+    if (lineas.some(l => !Number.isInteger(l.cantidad))) throw new Error('Las cantidades deben ser números enteros.');
     const telefono = normalizarTelefono(datos.telefono) ?? datos.telefono.trim();
     const direccion = datos.direccion.trim();
     const comuna = datos.comuna.trim();
@@ -386,16 +393,28 @@ class AppStore {
       const d = await api('/addresses', 'POST', { id_cliente: clienteId, calle: direccion, numero: '', comuna, latitud: coords.lat, longitud: coords.lng });
       direccionId = d.id_direccion;
     }
-    const pedido = await this.enviar('/orders', {
-      id_cliente: clienteId,
-      id_direccion: direccionId,
-      cantidad: datos.cantidadBidones,
-      // El servidor fija nombre y precio del formato desde su catálogo
-      id_producto: idNum(datos.productoId),
-      medio_preferido: datos.medioPago === 'webpay' ? 'WEBPAY' : 'TRANSFERENCIA',
-      con_recargo: true
-    });
-    return this.state.pedidos.find(p => p.id === String(pedido.id_pedido)) ?? ({ codigo: `PED-${pedido.id_pedido}` } as Pedido);
+    const creados: number[] = [];
+    try {
+      for (const [i, linea] of lineas.entries()) {
+        const pedido = await api('/orders', 'POST', {
+          id_cliente: clienteId,
+          id_direccion: direccionId,
+          cantidad: linea.cantidad,
+          // El servidor fija nombre y precio del formato desde su catálogo
+          id_producto: idNum(linea.productoId),
+          medio_preferido: datos.medioPago === 'webpay' ? 'WEBPAY' : 'TRANSFERENCIA',
+          con_recargo: i === 0
+        });
+        creados.push(pedido.id_pedido);
+      }
+    } catch (err) {
+      // Si falla el segundo formato, el primero ya quedó creado: se informa para no duplicarlo
+      if (creados.length) throw new Error(`${(err as Error).message} (ya se creó PED-${creados.join(', PED-')})`);
+      throw err;
+    } finally {
+      await this.recargar().catch(() => undefined);
+    }
+    return creados.map(id => this.state.pedidos.find(p => p.id === String(id)) ?? ({ codigo: `PED-${id}` } as Pedido));
   }
 
   // Registra el pago por el saldo pendiente y lo confirma (libera el pedido a planificación)
