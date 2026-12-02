@@ -22,6 +22,7 @@
     "node": ">=22"
   },
   "devDependencies": {
-    "prettier": "3.6.2"
+    "prettier": "3.6.2",
+    "railway": "3.20.3"
   }
 }

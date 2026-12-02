@@ -50,6 +50,24 @@ railway up --service web
 
 Railway ejecuta `npm ci`, `npm run build` (instala y compila el frontend) y `npm start`. Pendiente (PBI 106): conectar el servicio al repositorio para desplegar automáticamente desde `main` solo con CI aprobado.
 
+## Configuración del servicio (Infrastructure as Code)
+
+Desde el 02/12/2026 la configuración del servicio `web` vive en `.railway/railway.ts` (reemplaza a `railway.json`, que Railway dejó de leer): builder Railpack, `npm start`, healthcheck `/api/health` con 120 s y una réplica en us-east4. Las variables quedan **fuera** del archivo (`variables: { managed: false }`): los secretos se siguen administrando en Railway. Railway no lee `.railway/` al desplegar; los cambios se aplican aparte:
+
+```bash
+npm install                # trae el SDK `railway` (devDependency)
+railway config plan        # revisa: debe decir 0 to destroy
+railway config apply       # aplica los cambios del archivo al servicio
+```
+
+En Windows, el SDK busca el CLI en la variable `_`; si `plan` falla con "requires Railway CLI 5.42.1 or newer" aunque el CLI sea más nuevo, se ejecuta el binario nativo con esa variable apuntándolo (PowerShell):
+
+```powershell
+$env:_ = "$env:APPDATA\npm\node_modules\@railway\cli\bin\railway.exe"; & $env:_ config plan
+```
+
+La política de reinicio (`ON_FAILURE`, 5 reintentos) no existe en el formato nuevo; se ajusta en la configuración del servicio en el panel de Railway.
+
 ## Verificado
 
 - `/api/health` responde `{"mode":"PostgreSQL"}`; login de los tres perfiles, estado y exportaciones responden en producción contra Supabase.
