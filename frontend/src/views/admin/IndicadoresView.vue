@@ -5,6 +5,41 @@
       una simulación y no alimenta estas cifras.
     </p>
 
+    <!-- Caja: cobrado hoy, por cobrar, medio de pago y mes -->
+    <div class="kpi-grid">
+      <RouterLink to="/pedidos" class="card kpi">
+        <span class="kpi-label"><Banknote :size="15" /> Recaudado hoy</span>
+        <span class="kpi-value kpi-money">{{ formatCLP(caja.hoy.monto) }}</span>
+        <span class="kpi-sub">{{ pedidosPagados(caja.hoy.cantidad) }}</span>
+      </RouterLink>
+
+      <RouterLink to="/pedidos" class="card kpi" :class="{ 'kpi-alert': caja.porCobrar.cantidad > 0 }">
+        <span class="kpi-label"><HandCoins :size="15" /> Por cobrar</span>
+        <span class="kpi-value kpi-money">{{ formatCLP(caja.porCobrar.monto) }}</span>
+        <span class="kpi-sub">{{ pedidosPendientes(caja.porCobrar.cantidad) }}</span>
+      </RouterLink>
+
+      <RouterLink to="/pedidos" class="card kpi">
+        <span class="kpi-label"><CreditCard :size="15" /> Recaudado por medio de pago</span>
+        <div class="kpi-medios">
+          <div class="kpi-medio">
+            <span class="kpi-value kpi-money">{{ formatCLP(caja.medios.webpay) }}</span>
+            <span class="kpi-sub">Webpay</span>
+          </div>
+          <div class="kpi-medio">
+            <span class="kpi-value kpi-money">{{ formatCLP(caja.medios.transferencia) }}</span>
+            <span class="kpi-sub">Transferencia</span>
+          </div>
+        </div>
+      </RouterLink>
+
+      <RouterLink to="/pedidos" class="card kpi">
+        <span class="kpi-label"><CalendarRange :size="15" /> Recaudado del mes</span>
+        <span class="kpi-value kpi-money">{{ formatCLP(caja.mes.monto) }}</span>
+        <span class="kpi-sub">Ticket promedio {{ formatCLP(caja.mes.ticketPromedio) }} · {{ pedidosPagados(caja.mes.cantidad) }}</span>
+      </RouterLink>
+    </div>
+
     <!-- KPIs del día (PBI 74) -->
     <div class="kpi-grid">
       <RouterLink to="/pedidos" class="card kpi">
@@ -167,8 +202,9 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { ClipboardList, Clock, Info, MapPinned, PackageCheck, Warehouse } from 'lucide-vue-next';
+import { Banknote, CalendarRange, ClipboardList, Clock, CreditCard, HandCoins, Info, MapPinned, PackageCheck, Warehouse } from 'lucide-vue-next';
 import { appStore } from '../../store/useAppStore';
+import { resumenCaja } from '../../utils/caja';
 import { formatCLP, formatEstado, formatEstadoStop, getBadgeClass, getBadgeStopClass, hoyISO } from '../../utils/formato';
 import type { Pedido } from '../../types';
 
@@ -183,12 +219,20 @@ const resumenFurgones = computed(() => {
   return turnos.map(t => `${t.choferNombre}: ${estado[t.estado]}${t.estado === 'en_ruta' ? ` (${t.botellonesCargados} a bordo)` : ''}`).join(' · ');
 });
 
-// Ventas del día: los retiros de envases no son pedidos de venta
+// Ventas del día: los retiros de envases no son pedidos de venta.
+// El monto pagado sale de la misma caja que la fila de arriba.
+const caja = computed(() => resumenCaja(appStore.state.pedidos, hoyISO()));
 const pedidosHoy = computed(() => appStore.state.pedidos.filter(p => p.tipo !== 'retiro' && p.fechaCreacion.startsWith(hoyISO())));
-const ventasHoy = computed(() => pedidosHoy.value
-  .filter(p => p.estado !== 'pendiente_pago' && p.estado !== 'cancelado')
-  .reduce((acc, p) => acc + p.total, 0));
+const ventasHoy = computed(() => caja.value.hoy.monto);
 const porCobrarHoy = computed(() => pedidosHoy.value.filter(p => p.estado === 'pendiente_pago').length);
+
+function pedidosPagados(n: number) {
+  return n === 1 ? '1 pedido pagado' : `${n} pedidos pagados`;
+}
+
+function pedidosPendientes(n: number) {
+  return n === 1 ? '1 pedido pendiente de pago' : `${n} pedidos pendientes de pago`;
+}
 
 const entregadas = computed(() => paradas.value.filter(p => p.estado === 'entregado' || p.estado === 'parcial').length);
 const porVisitar = computed(() => paradas.value.filter(p => p.estado === 'en_despacho' || p.estado === 'programado').length);
@@ -334,6 +378,29 @@ function entrega(p: Pedido) {
   font-weight: 800;
   line-height: 1;
   color: var(--zun-negro);
+}
+
+.kpi-money {
+  font-size: clamp(1.15rem, 1.5vw + 0.65rem, 1.85rem);
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+
+.kpi-medios {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.kpi-medio {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.kpi-medios .kpi-money {
+  font-size: clamp(1rem, 1.1vw + 0.55rem, 1.45rem);
 }
 
 .kpi-of {
