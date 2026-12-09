@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDatabase, root } from './db.mjs';
 import { execute, ApiError, fail } from './service.mjs';
+import { constraintMessage } from './shared/errors.mjs';
 import { dispatchNotifications } from './services/notifications.mjs';
 import { receiveMessages, verifySignature, verifySubscription } from './services/whatsapp.mjs';
 // options.sender reemplaza el canal de WhatsApp (pruebas); sin él se usan las variables de entorno
@@ -212,8 +213,7 @@ export function createServer(db, options = {}) {
     } catch (error) {
       if (error instanceof ApiError)
         return send(error.status, { error: error.message, ...(error.payload ?? {}) });
-      if (error.code?.startsWith('23'))
-        return send(409, { error: 'Los datos no cumplen las restricciones del modelo' });
+      if (error.code?.startsWith('23')) return send(409, { error: constraintMessage(error) });
       console.error('Error interno:', error.message);
       send(500, { error: 'No se pudo completar la operación' });
     }

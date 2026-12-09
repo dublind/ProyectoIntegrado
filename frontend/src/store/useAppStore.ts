@@ -520,6 +520,7 @@ class AppStore {
     const preferido = pedido ? this.pedidoMismoDestino(pedido, hoy)?.turno.vehiculoId : undefined;
     const vehiculos = this.state.vehiculos.filter(v => v.activo)
       .sort((a, b) => Number(b.id === preferido) - Number(a.id === preferido));
+    if (!vehiculos.length) throw new Error('No hay furgones activos para planificar hoy.');
     const errores: string[] = [];
     for (const v of vehiculos) {
       try {
@@ -531,7 +532,8 @@ class AppStore {
         errores.push(err.message);
       }
     }
-    throw new Error(`Ningún furgón tiene cupo hoy. ${errores.join(' ')}`);
+    // El servidor ya explica el motivo (cupo, ruta cerrada, mismo domicilio, autorización).
+    throw new Error(errores.filter(Boolean).join(' ') || 'No se pudo planificar el pedido para hoy.');
   }
 
   // Capacidad diaria del furgón (N_max); el servidor impide dejarla bajo lo planificado

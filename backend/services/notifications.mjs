@@ -1,6 +1,7 @@
 import { ApiError, permit } from '../shared/errors.mjs';
 import { one, rows } from '../shared/database.mjs';
 import { audit } from '../shared/audit.mjs';
+import { isTransientDbError, retryTransient } from '../shared/pg-retry.mjs';
 
 // Reintentos con espera creciente: 1, 2, 4 y 8 minutos; al quinto fallo queda como fallido.
 export const MAX_INTENTOS = 5;
@@ -176,8 +177,29 @@ export function whatsappSender(env = process.env) {
   };
 }
 
+// Espera entre reintentos de una conexión caída (no es el backoff de WhatsApp).
+function connectionRetry(options = {}) {
+  return {
+    delays: options.delays ?? [250, 1000, 2500],
+    sleep: options.sleep,
+    onRetry:
+      options.onRetry ??
+      ((error, attempt, wait) => {
+        console.warn(
+          `Avisos: conexión interrumpida (${error.message}); reintento ${attempt} en ${wait} ms`,
+        );
+      }),
+  };
+}
+
 // Envía los mensajes vencidos. Sin credenciales no gasta intentos: deja el motivo a la vista.
-export async function dispatchNotifications(db, sender = whatsappSender()) {
+// Un corte del pooler reintenta la consulta y no cuenta como fallo de WhatsApp.
+export async function dispatchNotifications(db, sender = whatsappSender(), options = {}) {
+  const source = db;
+  const retry = connectionRetry(options.retry);
+  db = {
+    query: (sql, params) => retryTransient(() => source.query(sql, params), retry),
+  };
   const due = await rows(
     db,
     `SELECT * FROM notificacion
@@ -198,12 +220,9 @@ export async function dispatchNotifications(db, sender = whatsappSender()) {
   for (const n of due) {
     try {
       await sender(n);
-      await db.query(
-        "UPDATE notificacion SET estado='enviado',enviado=now(),intentos=intentos+1,ultimo_error=NULL WHERE id=$1",
-        [n.id],
-      );
-      result.enviados++;
     } catch (error) {
+      // La base no respondió: el aviso sigue pendiente y no se gasta un intento.
+      if (isTransientDbError(error)) throw error;
       const attempts = n.intentos + 1;
       const failed = attempts >= MAX_INTENTOS;
       await db.query(
@@ -220,7 +239,13 @@ export async function dispatchNotifications(db, sender = whatsappSender()) {
         ],
       );
       failed ? result.fallidos++ : result.reintentos++;
+      continue;
     }
+    await db.query(
+      "UPDATE notificacion SET estado='enviado',enviado=now(),intentos=intentos+1,ultimo_error=NULL WHERE id=$1",
+      [n.id],
+    );
+    result.enviados++;
   }
   return result;
 }

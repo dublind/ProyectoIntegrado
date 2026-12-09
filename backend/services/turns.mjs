@@ -111,7 +111,10 @@ async function startTurn(db, user, id, turn) {
   const orders = new Map();
   for (const stop of stops) orders.set(stop.pedido_id, await getOrder(db, stop.pedido_id));
   // Capacidad en cupos: cada formato ocupa lo que indica el catálogo (20 L = 1 cupo)
-  const space = stops.reduce((n, stop) => n + spaceFor(orders.get(stop.pedido_id), stop.cantidad), 0);
+  const space = stops.reduce(
+    (n, stop) => n + spaceFor(orders.get(stop.pedido_id), stop.cantidad),
+    0,
+  );
   fail(
     space > vehicle.capacidad,
     `Capacidad insuficiente: la carga ocupa ${cuposText(space)} cupos y el furgón tiene ${vehicle.capacidad}.`,
@@ -194,25 +197,46 @@ async function toUnload(db, turnId, onlyThisTurn) {
       );
 }
 
+const listaCorta = (nombres) => {
+  const visibles = nombres.slice(0, 4);
+  const resto = nombres.length - visibles.length;
+  return visibles.join(', ') + (resto > 0 ? ` y ${resto} más` : '');
+};
+
 async function closeTurn(db, user, id, turn) {
-  fail(turn.estado !== 'en_ruta', 'Turno no está en ruta', 409);
   fail(
-    (await rows(db, "SELECT 1 FROM parada WHERE turno_id=$1 AND estado='en_ruta'", [id])).length,
-    'Hay paradas por resolver',
+    turn.estado !== 'en_ruta',
+    turn.estado === 'finalizado'
+      ? 'La ruta ya está cerrada. Recarga la pantalla: no hace falta volver a cerrarla.'
+      : 'La ruta todavía está en bodega. El chofer debe confirmar la carga antes de cerrarla.',
     409,
   );
+  const pending = await rows(
+    db,
+    `SELECT c.nombre
+     FROM parada pa
+     JOIN pedido p ON p.id_pedido = pa.pedido_id
+     JOIN cliente c ON c.id_cliente = p.id_cliente
+     WHERE pa.turno_id = $1 AND pa.estado = 'en_ruta'
+     ORDER BY pa.orden NULLS LAST, pa.id`,
+    [id],
+  );
   fail(
-    (
-      await rows(
-        db,
-        `SELECT 1 FROM reporte_rotura r
-         WHERE NOT r.clasificado
-           AND (r.parada_id IN (SELECT id FROM parada WHERE turno_id=$1)
-                OR (r.parada_id IS NULL AND r.pedido_id IN (SELECT pedido_id FROM parada WHERE turno_id=$1)))`,
-        [id],
-      )
-    ).length,
-    'La oficina debe clasificar los reportes de rotura antes del cierre',
+    pending.length,
+    `Quedan ${pending.length} parada(s) sin resolver (${listaCorta(pending.map((row) => row.nombre))}). Ciérralas en la app del chofer antes de descargar el furgón.`,
+    409,
+  );
+  const reports = await rows(
+    db,
+    `SELECT 1 FROM reporte_rotura r
+     WHERE NOT r.clasificado
+       AND (r.parada_id IN (SELECT id FROM parada WHERE turno_id=$1)
+            OR (r.parada_id IS NULL AND r.pedido_id IN (SELECT pedido_id FROM parada WHERE turno_id=$1)))`,
+    [id],
+  );
+  fail(
+    reports.length,
+    `Hay ${reports.length} reporte(s) de rotura sin clasificar. La oficina debe clasificarlos en «Roturas por clasificar» antes del cierre. No reintentes hasta entonces.`,
     409,
   );
   // Movimientos anteriores al registro por turno no llevan turno: si no hay otra ruta abierta,
@@ -275,11 +299,10 @@ async function reopenTurn(db, user, id, turn) {
   if (turn.vehiculo_id) {
     fail(
       (
-        await rows(
-          db,
-          "SELECT 1 FROM turno WHERE vehiculo_id=$1 AND estado='en_ruta' AND id<>$2",
-          [turn.vehiculo_id, id],
-        )
+        await rows(db, "SELECT 1 FROM turno WHERE vehiculo_id=$1 AND estado='en_ruta' AND id<>$2", [
+          turn.vehiculo_id,
+          id,
+        ])
       ).length,
       'El furgón está en otra ruta: ciérrala antes de reabrir esta',
       409,

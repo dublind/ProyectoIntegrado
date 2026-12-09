@@ -280,6 +280,25 @@ describe('Acciones del panel llaman a la API', () => {
     const { appStore } = await import('./useAppStore');
     await expect(appStore.desasignarPedido('5')).rejects.toThrow('no caben 2 más');
   });
+
+  it('al no poder planificar hoy muestra el motivo del servidor y no un cupo genérico', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).endsWith('/state')) return { ok: true, status: 200, json: async () => api() } as Response;
+      return {
+        ok: false, status: 409,
+        json: async () => ({ error: 'PED-5 requiere autorización del administrativo (cliente con envases no retornados).' })
+      } as Response;
+    }));
+    const { appStore } = await import('./useAppStore');
+    await appStore.recargar();
+    try {
+      await appStore.asignarPedidoADespacho('5');
+      expect.fail('debía rechazar el pedido');
+    } catch (err) {
+      expect((err as Error).message).toMatch(/autorización del administrativo/);
+      expect((err as Error).message).not.toMatch(/cupo/i);
+    }
+  });
 });
 
 describe('Turno vigente del furgón (app del chofer y tarjeta de hoy)', () => {
