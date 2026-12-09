@@ -3,6 +3,7 @@ import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { randomBytes, scryptSync } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { poolConfig, watchPool, withAdvisoryLock, withTransaction } from './shared/pg-pool.mjs';
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export function hashPassword(password, salt = randomBytes(16).toString('hex')) {
   return `${salt}:${scryptSync(password, salt, 64).toString('hex')}`;
@@ -20,15 +21,7 @@ async function openPostgres(connectionString) {
     return n < Number.MIN_SAFE_INTEGER || n > Number.MAX_SAFE_INTEGER ? n : Number(n);
   });
   types.setTypeParser(1082, (v) => new Date(v));
-  const local = /@(localhost|127\.0\.0\.1|[^@/]*\.railway\.internal)(:\d+)?\//.test(
-    connectionString,
-  );
-  const pool = new pg.Pool({
-    connectionString,
-    max: Number(process.env.PG_POOL_MAX || 5),
-    ssl: process.env.PGSSL === 'disable' || local ? false : { rejectUnauthorized: false },
-  });
-  pool.on('error', (e) => console.error('PostgreSQL:', e.message));
+  const pool = watchPool(new pg.Pool(poolConfig(connectionString)));
   const wrap = (client) => ({
     query: (sql, params = []) => client.query(sql, params),
     // Sin parámetros pg usa el protocolo simple, que admite varias sentencias (scripts .sql)
@@ -38,29 +31,12 @@ async function openPostgres(connectionString) {
     ...wrap(pool),
     mode: 'PostgreSQL',
     async transaction(fn) {
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN');
-        const result = await fn(wrap(client));
-        await client.query('COMMIT');
-        return result;
-      } catch (e) {
-        await client.query('ROLLBACK').catch(() => {});
-        throw e;
-      } finally {
-        client.release();
-      }
+      return withTransaction(pool, (client) => fn(wrap(client)));
     },
-    // Candado de sesión en una conexión dedicada (en el pool podría liberarse en otra)
+    // Candado de la transacción de arranque. Vale en session mode (5432) y en el
+    // pooler transaccional (6543): el lock no se queda pegado a otra sesión.
     async withLock(fn) {
-      const client = await pool.connect();
-      try {
-        await client.query('SELECT pg_advisory_lock(424242)');
-        return await fn();
-      } finally {
-        await client.query('SELECT pg_advisory_unlock(424242)').catch(() => {});
-        client.release();
-      }
+      return withAdvisoryLock(pool, fn);
     },
     close: () => pool.end(),
   };
