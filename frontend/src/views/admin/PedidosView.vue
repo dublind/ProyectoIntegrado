@@ -355,9 +355,13 @@ function alternarCobro(id: string, event?: Event) {
   const boton = (event?.currentTarget as HTMLElement | undefined) ?? document.getElementById(`cobrar-${id}`);
   if (boton) {
     const rect = boton.getBoundingClientRect();
+    const ancho = 220;
+    const alto = 96;
+    const abreArriba = window.innerHeight - rect.bottom < alto + 80;
+    const left = Math.max(8, Math.min(rect.right - ancho, window.innerWidth - ancho - 8));
     estiloMenu.value = {
-      top: `${rect.bottom + 4}px`,
-      left: `${Math.max(8, rect.right - 220)}px`,
+      top: `${abreArriba ? Math.max(8, rect.top - alto - 4) : rect.bottom + 4}px`,
+      left: `${left}px`,
     };
   }
   menuCobro.value = id;
@@ -644,7 +648,7 @@ const textoAutorizacion = (a: string) => TEXTO_AUTORIZACION[a] ?? a;
 
 .cobrar-menu {
   position: fixed;
-  z-index: 30;
+  z-index: 260;
   width: 220px;
   display: grid;
   padding: 4px;
