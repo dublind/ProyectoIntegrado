@@ -77,8 +77,8 @@
                   class="badge badge-alert" title="Lo autoriza el administrativo">Requiere autorización</span>
                 <template v-if="p.estado === 'pendiente_pago'">
                   <button v-if="p.medioPago === 'webpay'" @click="Webpay(p)" class="btn btn-secondary btn-sm"
-                    title="Webpay real pendiente de Transbank: registra una simulación identificada" :disabled="ocupado">
-                    Confirmar Webpay
+                    title="Genera el link para que el cliente pague en Webpay (ambiente de integración)" :disabled="ocupado">
+                    Link de pago
                   </button>
                   <button v-else @click="abrirModalTransferencia(p)" class="btn btn-secondary btn-sm">
                     Validar transf.
@@ -157,6 +157,34 @@
           <button @click="confirmarTransferencia" class="btn btn-success" :disabled="ocupado || !comprobanteNombre.trim()">
             Aprobar y liberar a despacho
           </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Link de Webpay Plus (ambiente de integración de Transbank) -->
+    <div v-if="linkPago" class="modal-overlay" @click.self="linkPago = null">
+      <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="titulo-webpay">
+        <div class="modal-header">
+          <h2 id="titulo-webpay">Link de pago Webpay</h2>
+          <button @click="linkPago = null" class="btn-close" aria-label="Cerrar">&times;</button>
+        </div>
+        <div class="modal-body">
+          <p class="mb-4">
+            Pedido <strong>{{ linkPago.codigo }}</strong> ·
+            <strong>{{ formatCLP(linkPago.monto) }}</strong>
+          </p>
+          <p class="text-sm text-muted mb-4">
+            Ambiente de integración de Transbank: no se cobra dinero real. Comparte el link con el cliente.
+            El pedido pasa a pagado solo cuando Webpay confirma. Si anula o se agota el tiempo, puede reabrir el mismo link.
+          </p>
+          <div class="form-group">
+            <label for="link-webpay">Link de pago</label>
+            <input id="link-webpay" class="link-webpay" type="text" readonly :value="linkPago.enlace" @focus="seleccionarLink" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button @click="copiarLink" class="btn btn-secondary">{{ copiado ? 'Copiado' : 'Copiar link' }}</button>
+          <a class="btn btn-primary" :href="linkPago.enlace" target="_blank" rel="noopener">Abrir pago</a>
         </div>
       </div>
     </div>
@@ -270,9 +298,35 @@ async function ejecutar(accion: () => Promise<unknown>, exito: string) {
   }
 }
 
-// Webpay real pendiente de Transbank (bug 95): queda registrado como simulación
-function Webpay(p: Pedido) {
-  void ejecutar(() => appStore.simularPagoWebpay(p.id), `Pago Webpay (simulación) de ${p.codigo} registrado. Listo para planificar.`);
+const linkPago = ref<{ codigo: string; enlace: string; monto: number } | null>(null);
+const copiado = ref(false);
+
+async function Webpay(p: Pedido) {
+  if (ocupado.value) return;
+  ocupado.value = true;
+  copiado.value = false;
+  try {
+    const link = await appStore.crearLinkWebpay(p.id);
+    linkPago.value = { codigo: p.codigo, enlace: link.enlace, monto: link.monto };
+  } catch (err) {
+    notificar((err as Error).message, 'error', 6000);
+  } finally {
+    ocupado.value = false;
+  }
+}
+
+function seleccionarLink(event: FocusEvent) {
+  (event.target as HTMLInputElement).select();
+}
+
+async function copiarLink() {
+  if (!linkPago.value) return;
+  try {
+    await navigator.clipboard.writeText(linkPago.value.enlace);
+    copiado.value = true;
+  } catch {
+    notificar('No se pudo copiar. Selecciona el link y cópialo a mano.', 'error');
+  }
 }
 
 function abrirModalTransferencia(p: Pedido) {
@@ -327,6 +381,12 @@ const textoAutorizacion = (a: string) => TEXTO_AUTORIZACION[a] ?? a;
 <style scoped>
 .nota-cliente {
   white-space: pre-line;
+}
+
+.link-webpay {
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
 }
 
 .filter-tags {

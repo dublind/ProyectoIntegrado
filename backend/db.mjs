@@ -103,6 +103,7 @@ async function initialize(db, { memory, password, url }) {
     'sprint3-cuadratura.sql',
     'sprint4-planificacion.sql',
     'sprint5-formatos.sql',
+    'sprint6-webpay.sql',
   ]) {
     await db.exec(await readFile(root + '/database/' + file, 'utf8'));
   }

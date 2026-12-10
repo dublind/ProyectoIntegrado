@@ -27,7 +27,7 @@ Para editar con recarga inmediata: detener la instancia anterior y ejecutar `npm
 - Inicio de sesión por contraseña, permisos en servidor y pantallas por perfil.
 - Alta, consulta y actualización de clientes y varias direcciones; validación y duplicados.
 - Pedidos prellenados por último pedido, detalle/historial y autorización por no retornados.
-- Modelo de pago de Agustín: medios, comprobantes, confirmación, rechazo, fecha y responsable. Simulación local Webpay explícita y transferencias revisadas; rotación a 45 comprobantes.
+- Modelo de pago de Agustín: medios, comprobantes, confirmación, rechazo, fecha y responsable. Link de Webpay Plus en el ambiente de integración de Transbank (commit al retorno) y transferencias revisadas; rotación a 45 comprobantes.
 - Libro de inventario inmutable, cantidades reales, stock/capacidad y clasificación de rotos sin baja inmediata.
 - Vehículos con capacidades y desactivación, turno con asignación opcional, carga y salida, paradas geográficas y vista móvil.
 - Ausencia, entrega parcial aceptada con saldo al siguiente turno y pago original; retiro pendiente, alertas fechadas, 30/60 días y baja por administrador.

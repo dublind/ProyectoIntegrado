@@ -4,9 +4,14 @@ import { one, rows } from '../shared/database.mjs';
 import { audit, changeState } from '../shared/audit.mjs';
 import { getOrder, enqueueOrder, amountDue, isPaid } from './orders.mjs';
 import { notifyPaymentApproved } from './notifications.mjs';
+import { createPaymentLink } from './webpay.mjs';
 
-export async function handlePayments(db, user, method, id, action, body) {
+export async function handlePayments(db, user, method, id, action, body, context = {}) {
   permit(user, 'administrador', 'administrativo');
+
+  if (method === 'POST' && action === 'webpay') {
+    return createPaymentLink(db, user, id, context);
+  }
 
   if (method === 'POST' && !id) {
     return createPayment(db, user, body);
@@ -35,6 +40,8 @@ async function createPayment(db, user, body) {
     'Monto supera el saldo pendiente',
     409,
   );
+  // El link real de Webpay no pasa por aquí: lo crea POST /payments/:id/webpay.
+  // Este registro manual sigue disponible para las pruebas y la conciliación interna.
   const reference =
     body.medio === 'TRANSFERENCIA'
       ? text(body.comprobante, 'Comprobante', 100)
@@ -55,6 +62,11 @@ async function validatePayment(db, user, id, body) {
     fail(payment.codigo_estado !== body.estado, 'Pago ya revisado', 409);
     return payment;
   }
+  fail(
+    body.estado === 'CONFIRMADO' && (payment.enlace_token || payment.webpay_token),
+    'Un pago con link Webpay lo confirma Transbank, no la revisión manual',
+    409,
+  );
   const motivo = body.estado === 'RECHAZADO' ? text(body.motivo, 'Motivo de rechazo', 300) : null;
   await db.query(
     'UPDATE pago SET codigo_estado=$1,id_operador_validador=(SELECT id_operador FROM operador WHERE username=$2),fecha_validacion=now(),motivo_rechazo=$3 WHERE id_pago=$4',

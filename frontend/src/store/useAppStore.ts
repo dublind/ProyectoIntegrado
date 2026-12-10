@@ -494,9 +494,15 @@ class AppStore {
     await this.enviar(`/payments/${pago.id_pago}/validate`, { estado: 'CONFIRMADO' });
   }
 
-  // Webpay real pendiente de Transbank (bug 95): se registra como simulación identificada
-  simularPagoWebpay(pedidoId: string) {
-    return this.pagar(pedidoId, 'WEBPAY');
+  // Link de Webpay Plus en el ambiente de integración. Transbank confirma el pago al volver.
+  async crearLinkWebpay(pedidoId: string) {
+    const link = await api<{ enlace: string; id_pago: number; monto: number; reutilizado: boolean }>(
+      `/payments/${pedidoId}/webpay`,
+      'POST',
+      {},
+    );
+    await this.recargar().catch(() => undefined);
+    return link;
   }
 
   // Todas las transferencias se abonan a la cuenta activa de la empresa

@@ -4,5 +4,5 @@ import { defineConfig } from 'vite'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [vue()],
-  server: { host: '127.0.0.1', proxy: { '/api': 'http://127.0.0.1:8787' } },
+  server: { host: '127.0.0.1', proxy: { '/api': 'http://127.0.0.1:8787', '/pago': 'http://127.0.0.1:8787' } },
 })

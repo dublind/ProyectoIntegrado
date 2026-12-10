@@ -28,7 +28,7 @@ Límites del plan Free de Supabase a vigilar: 500 MB de base, el proyecto se pau
 ## Cómo funciona el código
 
 - `backend/db.mjs`: con `DATABASE_URL` usa PostgreSQL (`pg`) con la misma interfaz que PGlite; sin ella, PGlite local en `.local/postgres`. El pool usa pocos clientes (`PG_POOL_MAX`, por defecto 3, tope 10), los suelta a los 5 s de ocio, los recicla a los 5 min y reintenta los cortes del pooler. Un cliente roto no vuelve al pool.
-- El esquema se aplica **una sola vez**: si existe `schema_local` no se vuelve a sembrar, y un candado de transacción (`pg_advisory_xact_lock`) evita que dos instancias lo creen a la vez. Los cambios posteriores (`database/sprint2-avisos.sql`, `database/sprint3-cuadratura.sql`, `database/sprint4-planificacion.sql`, `database/sprint5-formatos.sql`) son idempotentes y se aplican en cada inicio.
+- El esquema se aplica **una sola vez**: si existe `schema_local` no se vuelve a sembrar, y un candado de transacción (`pg_advisory_xact_lock`) evita que dos instancias lo creen a la vez. Los cambios posteriores (`database/sprint2-avisos.sql`, `database/sprint3-cuadratura.sql`, `database/sprint4-planificacion.sql`, `database/sprint5-formatos.sql`, `database/sprint6-webpay.sql`) son idempotentes y se aplican en cada inicio.
 - Usuarios iniciales: `ignacio` (administrador), `administrativo`, `chofer`, con la contraseña de la variable `DEMO_PASSWORD`. En la nube nunca se escribe en disco ni en los logs.
 - Seguridad: Data API de Supabase desactivada al crear el proyecto y RLS activo en todas las tablas de `public` (el servidor usa el rol `postgres`, que tiene BYPASSRLS).
 
@@ -40,8 +40,51 @@ Límites del plan Free de Supabase a vigilar: 500 MB de base, el proyecto se pau
 | `PG_POOL_MAX` | Opcional. Clientes del pool (por defecto 3, máximo 10). No hace falta definirla |
 | `DEMO_PASSWORD` | Contraseña inicial de los tres usuarios (cambiarla antes de compartir la URL) |
 | `TRUST_PROXY=1` | Límite de intentos de login por IP real (`X-Forwarded-For`) |
+| `WEBPAY_ENV` | `integration`. Cualquier otro valor, incluido `production`, rechaza el pago. Si no se define, queda en integración |
+| `WEBPAY_COMMERCE_CODE` | `597055555532` (código público de Webpay Plus en integración). Si no se define, el servidor usa ese mismo código |
+| `WEBPAY_API_KEY` | `579B532A7440BB0C9079DED94D31EA1615BACEB56610332264630D42D0A36B1C` (llave pública de integración, la misma para todos los códigos de prueba). Si no se define, el servidor usa esa llave |
+| `PUBLIC_BASE_URL` | Origen público sin barra final, por ejemplo `https://web-production-73dbabd8.up.railway.app`. Es la base del link de pago y de la URL de retorno de Transbank |
 
-Pendiente (PBI 105): `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET` y credenciales de Transbank, cuando Erick las entregue; dominio propio acordado con Erick.
+Pendiente (PBI 105): `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN` y `WHATSAPP_APP_SECRET`, cuando Erick las entregue; dominio propio acordado con Erick. El código de comercio y la llave de **producción** de Transbank no van en esta versión: el servidor no llama al host de producción.
+
+## Webpay Plus (integración)
+
+El panel genera un link (`Link de pago` en Pedidos). El cliente abre `/pago/…`, el servidor crea la transacción en el ambiente de integración y lo redirige a Webpay. Al volver, el servidor hace el commit y deja el pago `CONFIRMADO` y el pedido `Pagado`, o `RECHAZADO` si Transbank rechaza, el cliente anula o se agota el tiempo. Un commit repetido no libera el pedido dos veces. El token de Transbank dura 5 minutos; reabrir el link inicia otro intento. Anular o agotar el tiempo deja el pedido pendiente de pago.
+
+Variables a agregar en Railway, servicio `web`, con estos valores (son las credenciales públicas de integración documentadas por Transbank, no las de producción):
+
+```
+WEBPAY_ENV=integration
+WEBPAY_COMMERCE_CODE=597055555532
+WEBPAY_API_KEY=579B532A7440BB0C9079DED94D31EA1615BACEB56610332264630D42D0A36B1C
+PUBLIC_BASE_URL=https://web-production-73dbabd8.up.railway.app
+```
+
+`PUBLIC_BASE_URL` sin barra al final. Si cambia el dominio, se actualiza esa variable. No hace falta migrar a mano: `database/sprint6-webpay.sql` corre al iniciar.
+
+### Tarjetas de prueba
+
+Fuente: [cómo empezar, tarjetas de prueba](https://www.transbankdevelopers.cl/documentacion/como_empezar#tarjetas-de-prueba). Cualquier fecha de expiración futura. Si aparece RUT y clave, usar RUT `11.111.111-1` y clave `123`.
+
+| Tipo | Número | CVV | Resultado |
+| --- | --- | --- | --- |
+| VISA | 4051885600446623 | 123 | Aprobada |
+| AMEX | 370000000002032 | 1234 | Aprobada |
+| MASTERCARD | 5186059559590568 | 123 | Rechazada |
+| Redcompra | 4051884239937763 | — | Aprobada |
+| Redcompra | 4511346660037060 | — | Aprobada |
+| Redcompra | 5186008541233829 | — | Rechazada |
+| Prepago VISA | 4051886000056590 | 123 | Aprobada |
+| Prepago MASTERCARD | 5186174110629480 | 123 | Rechazada |
+
+Para probar anulación, usar «Anular» en el formulario de Webpay. El formulario de integración se cierra solo a los 10 minutos (timeout): el pedido sigue pendiente.
+
+### Cómo probarlo
+
+1. Entrar como `administrativo`, crear un pedido con medio Webpay y pulsar «Link de pago».
+2. Abrir el link (o «Abrir pago»). La página redirige a `https://webpay3gint.transbank.cl`.
+3. Pagar con la VISA de prueba. Al volver, el comprobante dice que el pedido será entregado mañana y en Pedidos el estado queda pagado.
+4. Repetir con la Mastercard para ver el rechazo, y con «Anular» para ver que el pedido sigue pendiente. El mismo link sirve para reintentar.
 
 ### Pooler de Supabase
 
