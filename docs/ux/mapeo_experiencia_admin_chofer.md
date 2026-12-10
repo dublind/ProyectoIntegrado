@@ -182,10 +182,9 @@ $$\text{Stock Total Empresa} = \text{Llenos}_{\text{Central}} + \text{Vacíos Di
 
 ## 6. Reglas de Negocio Operacionales Clave
 
-1. **Gestión de Cuentas Bancarias (Regla de los 45 Comprobantes):**
-   * El sistema mantiene un contador entero persistente de transferencias validadas por cuenta bancaria.
-   * Al alcanzar exactamente **45 comprobantes validados**, el sistema conmuta automáticamente los datos bancarios mostrados al administrativo para entregar al cliente.
-   * Se emite una alerta no bloqueante al WhatsApp del administrativo notificando la rotación.
+1. **Gestión de Cuentas Bancarias (Regla de los 45 Comprobantes) — no vigente:**
+   * Esta rotación se diseñó y después se retiró por riesgo tributario ante el SII. El programa no cambia de cuenta.
+   * Cada transferencia queda en la cuenta activa. Si ninguna está activa, se usa la de menor id. El contador de comprobantes solo informa; no conmuta.
 2. **Escalamiento de Envases Pendientes (30 y 60 días):**
    * **Día 0:** Chofer marca excepción -> Alerta visible en Dashboard.
    * **Día 1 a 29:** Si el cliente vuelve a pedir, el pedido agrega obligatoriamente la tarea de "Retiro de envase pendiente".

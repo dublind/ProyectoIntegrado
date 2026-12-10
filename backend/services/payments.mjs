@@ -33,9 +33,13 @@ function transferDate(value) {
   return day;
 }
 
+// Cuenta única: la activa, o la de menor id si ninguna está marcada. No rota.
+const CUENTA_DESTINO = '(SELECT id FROM cuenta_bancaria ORDER BY activa DESC, id ASC LIMIT 1)';
+
 async function createPayment(db, user, body) {
   const currentOrder = await getOrder(db, integer(body.id_pedido, 'Pedido'));
-  fail(!['TRANSFERENCIA', 'WEBPAY'].includes(body.medio), 'Medio de pago no habilitado');
+  fail(body.medio === 'WEBPAY', 'Un pago Webpay solo se confirma por Transbank', 409);
+  fail(body.medio !== 'TRANSFERENCIA', 'Medio de pago no habilitado');
   const amount = Number(body.monto);
   fail(!Number.isFinite(amount) || amount <= 0 || amount > 100000000, 'Monto inválido');
   const key = eventKey(body);
@@ -50,17 +54,12 @@ async function createPayment(db, user, body) {
     'Monto supera el saldo pendiente',
     409,
   );
-  // El link real de Webpay no pasa por aquí: lo crea POST /payments/:id/webpay.
-  // Este registro manual sigue disponible para las pruebas y la conciliación interna.
-  const reference =
-    body.medio === 'TRANSFERENCIA'
-      ? text(body.comprobante, 'Comprobante', 100)
-      : 'SIMULACION-LOCAL-' + key;
-  const fecha = body.medio === 'TRANSFERENCIA' ? (transferDate(body.fecha) ?? '') : '';
+  const reference = text(body.comprobante, 'Comprobante', 100);
+  const fecha = transferDate(body.fecha) ?? '';
   const payment = await one(
     db,
     `INSERT INTO pago(id_pedido,id_medio_pago,monto,numero_comprobante,evento,cuenta_id,fecha_registro)
-     VALUES ($1,(SELECT id_medio_pago FROM medio_pago WHERE codigo=$2),$3,$4,$5,(SELECT id FROM cuenta_bancaria WHERE activa),
+     VALUES ($1,(SELECT id_medio_pago FROM medio_pago WHERE codigo=$2),$3,$4,$5,${CUENTA_DESTINO},
              CASE WHEN $6 = '' THEN now()
                   ELSE ($6::date + time '12:00') AT TIME ZONE 'America/Santiago' END)
      RETURNING *`,
@@ -77,9 +76,12 @@ async function validatePayment(db, user, id, body) {
     fail(payment.codigo_estado !== body.estado, 'Pago ya revisado', 409);
     return payment;
   }
+  const medioPago = await one(db, 'SELECT codigo FROM medio_pago WHERE id_medio_pago=$1', [
+    payment.id_medio_pago,
+  ]);
   fail(
-    body.estado === 'CONFIRMADO' && (payment.enlace_token || payment.webpay_token),
-    'Un pago con link Webpay lo confirma Transbank, no la revisión manual',
+    medioPago.codigo === 'WEBPAY' || payment.enlace_token || payment.webpay_token,
+    'Un pago Webpay solo se confirma por Transbank',
     409,
   );
   const motivo = body.estado === 'RECHAZADO' ? text(body.motivo, 'Motivo de rechazo', 300) : null;
@@ -88,29 +90,10 @@ async function validatePayment(db, user, id, body) {
     [body.estado, user.username, motivo, id],
   );
   if (body.estado === 'CONFIRMADO') {
-    const medio = await one(db, 'SELECT codigo FROM medio_pago WHERE id_medio_pago=$1', [
-      payment.id_medio_pago,
-    ]);
-    if (medio.codigo === 'TRANSFERENCIA' && payment.cuenta_id) {
-      const account = await one(
-        db,
-        'UPDATE cuenta_bancaria SET comprobantes=comprobantes+1 WHERE id=$1 RETURNING *',
-        [payment.cuenta_id],
-      );
-      if (account.comprobantes >= 45 && account.activa) {
-        const nextAccount = await one(
-          db,
-          'SELECT id FROM cuenta_bancaria WHERE id<>$1 ORDER BY CASE WHEN id>$1 THEN 0 ELSE 1 END,id LIMIT 1',
-          [account.id],
-        );
-        await db.query('UPDATE cuenta_bancaria SET activa=FALSE WHERE id=$1', [account.id]);
-        await db.query('UPDATE cuenta_bancaria SET activa=TRUE,comprobantes=0 WHERE id=$1', [
-          nextAccount.id,
-        ]);
-        await audit(db, user, 'Rotación tras 45 comprobantes', account.id, {
-          siguiente: nextAccount.id,
-        });
-      }
+    if (medioPago.codigo === 'TRANSFERENCIA' && payment.cuenta_id) {
+      await db.query('UPDATE cuenta_bancaria SET comprobantes=comprobantes+1 WHERE id=$1', [
+        payment.cuenta_id,
+      ]);
     }
     const currentOrder = await getOrder(db, payment.id_pedido);
     if (isPaid(currentOrder) && currentOrder.entregados === 0) {

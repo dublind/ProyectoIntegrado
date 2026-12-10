@@ -13,7 +13,7 @@ Usted ve las paradas de su furgón, en el orden del recorrido, y registra lo que
 - Avisar si no hay nadie o si se rompió un botellón.
 - Volver a bodega y cerrar la ruta.
 
-Usted no cobra, no arma el calendario, no da de baja envases y no ve el panel de la oficina. Si abre Indicadores, Pedidos, Equipo u otra pantalla del escritorio, el sistema lo devuelve a su ruta. Para un usuario nuevo o una clave nueva, pídaselo al dueño.
+Usted no cobra, no arma el calendario, no da de baja envases y no ve el panel de la oficina. Si abre Indicadores, Pedidos, Equipo u otra pantalla del escritorio, el sistema lo devuelve a su ruta. Para un usuario nuevo, pídaselo al dueño. Su clave la cambia usted con **Cambiar mi clave**, o el dueño desde **Equipo**.
 
 No se piden fotos en la calle. La revisión de los bidones es física, al volver a bodega: si salió con 20 llenos, vuelve con 20 envases entre vacíos, llenos no entregados y rotos informados.
 
@@ -25,7 +25,7 @@ No se piden fotos en la calle. La revisión de los bidones es física, al volver
 
 ![Inicio de sesión en el teléfono](img/login-movil.png)
 
-Si los datos no sirven, aparece **Usuario o contraseña incorrectos**. Pida la clave al dueño. Usted no puede cambiarla ni crear otra cuenta: eso está en **Equipo de reparto**, y solo lo ve el dueño.
+Si los datos no sirven, aparece **Usuario o contraseña incorrectos**. Pida la clave al dueño si no la recuerda. Si ya entró, **Cambiar mi clave** está en la ruta: pide la clave actual y una nueva de al menos 10 caracteres. Usted no crea otra cuenta.
 
 Al entrar llega directo a **Mi ruta**. Arriba a la izquierda está el botón para cerrar sesión. El dueño, si abre esta misma app, ve ahí una flecha para volver a su panel y puede elegir cualquier furgón. Usted ve el suyo.
 
@@ -160,9 +160,11 @@ Para el trabajo del día use la app con la que entró (carga, parada y cierre). 
 
 **Cerré la ruta y sobraban llenos.** Al confirmar la descarga, esos llenos vuelven a bodega y el pedido queda de nuevo para la oficina, con el pago original.
 
-**Marqué todo sin señal y la oficina dice que no lo ve.** Ponga el botón en **Online** con señal y espere a que se envíen las acciones pendientes.
+**Marqué todo sin señal y la oficina dice que no lo ve.** Ponga el botón en **Online** con señal y espere a que se envíen las acciones pendientes. El aviso dice cuántas siguen en el teléfono. Si la sesión venció, el aviso lo dice y no borra esas acciones: entre de nuevo y se envían solas, sin duplicar la entrega.
 
-**Me pide la contraseña a cada rato.** La sesión dura 8 horas. Si el teléfono estuvo sin conexión, la app puede seguir con la ruta ya abierta. Si le pide entrar, use la misma clave. Usted no cambia la clave: la cambia el dueño en **Equipo**.
+**La oficina rechazó una acción.** Queda en **Acciones rechazadas**, con el motivo. No se reenvía. **Quitar** solo la esconde del teléfono.
+
+**Me pide la contraseña a cada rato.** La sesión dura 8 horas y un despliegue también la cierra. Si el teléfono estuvo sin conexión, la app puede seguir con la ruta ya abierta. Si le pide entrar y había acciones pendientes, el aviso del ingreso lo dice. Use **Cambiar mi clave** si quiere otra clave. Si no recuerda la actual, pídasela al dueño.
 
 **El dueño me desactivó.** No puede entrar. El aviso es el mismo de una clave mala: **Usuario o contraseña incorrectos**. Si tenía la app abierta, la siguiente acción le pide iniciar sesión y tampoco entra. Pídale al dueño que presione **Activar**. Las rutas que ya hizo no se borran.
 

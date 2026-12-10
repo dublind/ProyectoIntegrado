@@ -249,7 +249,13 @@ test('CP-04: el pedido solo avanza por estados válidos y cada cambio queda regi
 test('CP-07: confirmación repetida o rechazada no cambia el estado', async () => {
   const { p } = await newOrder(1);
   const evento = randomUUID();
-  const body = { id_pedido: p.id_pedido, medio: 'WEBPAY', monto: 3500, evento };
+  const body = {
+    id_pedido: p.id_pedido,
+    medio: 'TRANSFERENCIA',
+    monto: 3500,
+    comprobante: 'CP-07',
+    evento,
+  };
   const payment = await call('/payments', 'POST', body);
   assert.equal((await call('/payments', 'POST', body)).id_pago, payment.id_pago);
   await call(`/payments/${payment.id_pago}/validate`, 'POST', {
@@ -266,7 +272,7 @@ test('CP-07: confirmación repetida o rechazada no cambia el estado', async () =
     409,
   );
   assert.equal((await call(`/orders/${p.id_pedido}`)).nombre_estado, 'Pendiente');
-  const ok = await pay(p, 'WEBPAY');
+  const ok = await pay(p);
   await call(`/payments/${ok.id_pago}/validate`, 'POST', { estado: 'CONFIRMADO' });
   const detail = await call(`/orders/${p.id_pedido}`);
   assert.equal(detail.historial.filter((h) => h.nombre_estado === 'Pagado').length, 1);
@@ -288,27 +294,28 @@ test('CP-08: la transferencia sin validar retiene el pedido', async () => {
   assert.equal(await stopsOf(p.id_pedido), 1);
 });
 
-test('CP-09: el comprobante 46 usa la siguiente cuenta y queda registro', async () => {
+test('CP-09: el comprobante 45 sigue en la misma cuenta y no rota', async () => {
   const active = (await db.query('SELECT * FROM cuenta_bancaria WHERE activa')).rows[0];
   await db.query('UPDATE cuenta_bancaria SET comprobantes=44 WHERE id=$1', [active.id]);
   await pay((await newOrder(1)).p);
-  const next = (await db.query('SELECT * FROM cuenta_bancaria WHERE activa')).rows[0];
-  assert.notEqual(next.id, active.id);
+  const still = (await db.query('SELECT * FROM cuenta_bancaria WHERE activa')).rows[0];
+  assert.equal(still.id, active.id);
   assert.equal(
     Number(await value('SELECT comprobantes n FROM cuenta_bancaria WHERE id=$1', [active.id])),
     45,
   );
-  const p46 = await pay((await newOrder(1)).p);
+  const siguiente = await pay((await newOrder(1)).p);
   assert.equal(
-    Number(await value('SELECT cuenta_id n FROM pago WHERE id_pago=$1', [p46.id_pago])),
-    next.id,
+    Number(await value('SELECT cuenta_id n FROM pago WHERE id_pago=$1', [siguiente.id_pago])),
+    active.id,
   );
-  assert.ok(
+  assert.equal(
     Number(
       await value(
         "SELECT COUNT(*)::INT n FROM auditoria WHERE accion='Rotación tras 45 comprobantes'",
       ),
-    ) >= 1,
+    ),
+    0,
   );
 });
 

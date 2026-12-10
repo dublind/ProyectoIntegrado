@@ -1,11 +1,17 @@
 import http from 'node:http';
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { readFile, writeFile, mkdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDatabase, root } from './db.mjs';
 import { execute, ApiError, fail } from './service.mjs';
 import { constraintMessage } from './shared/errors.mjs';
+import {
+  cambiarClavePropia,
+  claveCoincide,
+  listarVentas,
+  restablecerClaveVentas,
+} from './services/claves.mjs';
 import { createDispatchLoop, dispatchNotifications } from './services/notifications.mjs';
 import { receiveMessages, verifySignature, verifySubscription } from './services/whatsapp.mjs';
 import {
@@ -21,6 +27,21 @@ export function createServer(db, options = {}) {
   // Canal en vivo (Server-Sent Events): cada cambio confirmado avisa a los navegadores conectados
   // para que vuelvan a leer el estado al instante (rutas de hoy y de la semana, app del chofer)
   const listeners = new Set();
+  // Cierra las sesiones en memoria de una cuenta. `excepto` sigue válida (quien acaba de cambiar su clave).
+  const cerrarSesiones = (username, excepto) => {
+    for (const [key, value] of sessions) {
+      if (value.user.username !== username || key === excepto) continue;
+      sessions.delete(key);
+      for (const listener of listeners) {
+        if (listener.token !== key) continue;
+        try {
+          listener.res.end();
+        } catch {
+          /* el canal ya estaba cerrado */
+        }
+      }
+    }
+  };
   const broadcast = (recurso) => {
     const message = `event: cambio\ndata: ${JSON.stringify({ recurso, en: Date.now() })}\n\n`;
     for (const listener of listeners) listener.res.write(message);
@@ -210,12 +231,8 @@ export function createServer(db, options = {}) {
             String(body.username ?? ''),
           ])
         ).rows[0];
-        const [salt, stored] = (
-          user?.hash ?? '00000000000000000000000000000000:' + Buffer.alloc(64).toString('hex')
-        ).split(':');
-        const hash = scryptSync(String(body.password ?? ''), salt, 64);
         fail(
-          !user || !timingSafeEqual(hash, Buffer.from(stored, 'hex')),
+          !user || !claveCoincide(user.hash, body.password),
           'Usuario o contraseña incorrectos',
           401,
         );
@@ -257,6 +274,44 @@ export function createServer(db, options = {}) {
         );
         return send(200, { ok: true });
       }
+      if (url.pathname === '/api/auth/password') {
+        fail(method !== 'POST', 'Método no permitido', 405);
+        const bucket = `pwd:${session.user.username}`;
+        const now = Date.now();
+        let attempt = attempts.get(bucket);
+        if (!attempt || now - attempt.start > 60000) attempt = { start: now, count: 0 };
+        fail(attempt.count >= 20, 'Espera un minuto antes de volver a intentar', 429);
+        let changed;
+        try {
+          changed = await db.transaction((tx) => cambiarClavePropia(tx, session.user, body));
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 401) {
+            attempt.count++;
+            attempts.set(bucket, attempt);
+          }
+          throw error;
+        }
+        cerrarSesiones(session.user.username, token);
+        return send(200, changed);
+      }
+      if (url.pathname === '/api/usuarios' && method === 'GET') {
+        return send(200, await db.transaction((tx) => listarVentas(tx, session.user)));
+      }
+      const claveVentas = /^\/api\/usuarios\/([^/]+)\/clave$/.exec(url.pathname);
+      if (claveVentas) {
+        fail(method !== 'POST', 'Método no permitido', 405);
+        let username;
+        try {
+          username = decodeURIComponent(claveVentas[1]);
+        } catch {
+          throw new ApiError(400, 'Usuario inválido');
+        }
+        const reset = await db.transaction((tx) =>
+          restablecerClaveVentas(tx, session.user, username, body),
+        );
+        cerrarSesiones(reset.username, null);
+        return send(200, { ok: true });
+      }
       if (url.pathname === '/api/events') {
         fail(method !== 'GET', 'Método no permitido', 405);
         res.writeHead(200, {
@@ -271,6 +326,11 @@ export function createServer(db, options = {}) {
         return;
       }
       fail(!['GET', 'POST', 'PATCH', 'DELETE'].includes(method), 'Método no permitido', 405);
+      const cambiaClaveChofer =
+        method === 'PATCH' &&
+        /^\/api\/choferes\/[^/]+$/.test(url.pathname) &&
+        typeof body.password === 'string' &&
+        body.password.length > 0;
       const result = await db.transaction((tx) =>
         execute(
           tx,
@@ -287,6 +347,9 @@ export function createServer(db, options = {}) {
           },
         ),
       );
+      if (cambiaClaveChofer) {
+        cerrarSesiones(decodeURIComponent(url.pathname.split('/')[3]).trim().toLowerCase(), null);
+      }
       if (method !== 'GET') broadcast(url.pathname.split('/')[2]);
       // Exportaciones (PBI 75): descarga de archivo CSV en vez de JSON
       if (result?.file) {

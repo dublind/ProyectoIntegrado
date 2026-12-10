@@ -79,10 +79,7 @@ export async function enqueueOrder(db, user, id, targetTurnId = null) {
   const remaining = currentOrder.cantidad - currentOrder.entregados;
   // Llenos del mismo formato en bodega y cupos libres en el furgón
   const queued = await turnUnits(db, turn.id, currentOrder.id_producto);
-  if (
-    queued + remaining >
-    (await getBalance(db, 'BODEGA', 'LLENO', currentOrder.id_producto))
-  ) {
+  if (queued + remaining > (await getBalance(db, 'BODEGA', 'LLENO', currentOrder.id_producto))) {
     return;
   }
   if (turn.vehiculo_id) {

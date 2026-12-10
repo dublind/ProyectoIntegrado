@@ -17,7 +17,7 @@ Usted ve toda la operación del día y puede hacer el trabajo de oficina: pedido
 - Crear choferes, cambiarles el nombre y la clave, y desactivarlos o volver a activarlos, desde el computador o el teléfono.
 - Descargar el libro de movimientos desde la pantalla técnica del sistema.
 
-Esa pantalla de choferes se llama **Equipo de reparto**. No crea la cuenta de ventas ni cambia su propia clave. Esas cuentas las prepara quien instala el sistema.
+Esa pantalla de choferes se llama **Equipo de reparto**. No crea la cuenta de ventas. Sí puede restablecer la clave de ventas desde ahí. Su propia clave se cambia con **Cambiar mi clave**, en la barra, con la clave actual. La contraseña con la que se instaló el sistema solo vale la primera vez: después cada persona usa la suya.
 
 ## Cómo entrar
 
@@ -38,6 +38,8 @@ Al entrar llega a **Indicadores operativos**. Abajo a la izquierda ve su nombre 
 Para salir, presione el botón redondo que está al lado de su nombre. En el teléfono, ese botón queda en la barra de arriba.
 
 La sesión dura 8 horas. Si el navegador le pide entrar de nuevo, vuelva a escribir usuario y contraseña.
+
+Para cambiar su clave, presione **Cambiar mi clave** (abajo, junto a su nombre; en el teléfono, en la barra de arriba). Escriba la clave actual y la nueva, dos veces. Mínimo 10 caracteres. Las otras sesiones de su cuenta se cierran. La pantalla no muestra la clave después de guardarla.
 
 ## Qué aparece en el menú
 
@@ -244,6 +246,8 @@ En el menú, **Terreno → Equipo**. También puede abrir `/equipo`. Sirve para 
 | Crear un chofer | Sí | No | No |
 | Cambiar el nombre | Sí | No | No |
 | Cambiar la clave del chofer | Sí | No | No |
+| Restablecer la clave de ventas | Sí | No | No |
+| Cambiar la clave propia | Sí | Sí, la suya | Sí, la suya |
 | Desactivar o volver a activar | Sí | No | No |
 
 ![Equipo de reparto en el computador](img/equipo-escritorio.png)
@@ -282,7 +286,7 @@ Si el usuario ya existe, la pantalla avisa **Ya existe un usuario con ese nombre
 
 1. Presione **Cambiar clave**.
 2. Escriba la clave nueva (mínimo 10 caracteres) y **Guardar**.
-3. La clave anterior deja de servir en el acto. Avise al chofer.
+3. La clave anterior deja de servir en el acto y se cierran las sesiones abiertas de ese chofer. Avísele.
 
 ![Cambiar la clave en el computador](img/equipo-clave-escritorio.png)
 
@@ -358,7 +362,7 @@ En Inventario de esta pantalla, solo usted tiene **Exportar movimientos (CSV)**.
 
 **No veo la app del chofer.** Tiene que haber entrado con la cuenta del dueño. El perfil de ventas no tiene ese menú.
 
-**Confirmé Webpay y el cliente dice que no pagó.** El botón **Confirmar Webpay** no cobra. Es una simulación hasta que la empresa tenga Transbank conectado. El pedido queda marcado para planificar, pero el dinero no entró por la pasarela.
+**Quise marcar Webpay como pagado a mano.** No se puede. El link lo confirma Transbank al volver el cliente. La revisión manual es solo para transferencias. Si el cliente dice que no pagó, el pedido sigue pendiente.
 
 **El cliente no recibió el WhatsApp.** Los avisos internos sí se guardan. El mensaje al teléfono del cliente espera la cuenta de WhatsApp de la empresa. Coordine por el WhatsApp habitual mientras tanto.
 
@@ -370,9 +374,13 @@ En Inventario de esta pantalla, solo usted tiene **Exportar movimientos (CSV)**.
 
 **Autorizar un pedido con envases no devueltos.** Ese botón es del perfil de ventas. Usted ve la marca **Requiere autorización**. Autorizar, con o sin retorno, no agrega bidones al stock.
 
-**La cuenta de transferencia cambió sola.** La pantalla muestra siempre la cuenta que está activa. La regla del negocio es una sola cuenta. Si después de muchos comprobantes ve otro número, no lo use como procedimiento nuevo: avise a quien mantiene el sistema. En el programa todavía existe un cambio automático al llegar a 45 comprobantes validados.
+**La cuenta de transferencia cambió sola.** No debería. El programa abona todo a la cuenta activa y no rota al llegar a 45 comprobantes. Si ve otro número, no lo use: avise a quien mantiene el sistema.
 
-**Quiero crear un chofer o cambiarle la clave.** Abra **Equipo**. Esa pantalla solo administra choferes. No crea la cuenta de ventas ni cambia la suya.
+**Quiero cambiar mi clave.** Use **Cambiar mi clave**. Pide la clave actual. Mínimo 10 caracteres.
+
+**Quiero cambiar la clave de ventas.** En **Equipo**, tarjeta **Cuenta de ventas**, **Restablecer clave**. No pide la clave anterior. Avísela por un medio privado. Las sesiones abiertas de ventas se cierran.
+
+**Quiero crear un chofer o cambiarle la clave.** Abra **Equipo**. Esa pantalla administra choferes y puede restablecer la clave de ventas. La suya se cambia con **Cambiar mi clave**.
 
 **Desactivar no funciona y habla de una ruta en curso.** El furgón de esa persona todavía no cerró el día. Ciérrelo en Planificación y repita **Desactivar**.
 

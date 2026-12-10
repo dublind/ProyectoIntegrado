@@ -39,6 +39,7 @@
         <div class="profile-info">
           <span class="profile-name">{{ usuario.nombre }}</span>
           <span class="profile-role">{{ usuario.rol }}</span>
+          <CambiarClave compacto />
         </div>
         <button type="button" class="logout-btn" title="Cerrar sesión" aria-label="Cerrar sesión" @click="salir">
           <LogOut :size="16" />
@@ -65,6 +66,7 @@
           :title="appStore.auditoria.value.ok ? 'Todos los módulos cuadran' : 'Hay un descuadre: revisa Inventario'">
           {{ appStore.auditoria.value.ok ? 'Cuadratura OK' : 'Descuadre' }}
         </RouterLink>
+        <span class="clave-movil"><CambiarClave compacto /></span>
         <button type="button" class="logout-btn logout-mobile" title="Cerrar sesión" aria-label="Cerrar sesión" @click="salir">
           <LogOut :size="16" />
         </button>
@@ -125,6 +127,7 @@ import { cerrarSesion, ETIQUETA_ROL, session } from '../store/useSession';
 import logoMarca from '../assets/aguamantra-marca.jpg';
 import { Bell, LogOut, ClipboardList, LayoutDashboard, MapPinned, Smartphone, Truck, Users, Warehouse } from 'lucide-vue-next';
 import FlujoDelDia from '../components/FlujoDelDia.vue';
+import CambiarClave from '../components/CambiarClave.vue';
 import { appStore } from '../store/useAppStore';
 import { notificar } from '../store/useToast';
 import { formatFechaCorta } from '../utils/formato';
@@ -368,6 +371,10 @@ async function salir() {
   flex-direction: column;
   min-width: 0;
   flex: 1;
+}
+
+.clave-movil {
+  display: none;
 }
 
 .logout-btn {
@@ -768,6 +775,10 @@ async function salir() {
   }
 
   .logout-mobile {
+    display: inline-flex;
+  }
+
+  .clave-movil {
     display: inline-flex;
   }
 
