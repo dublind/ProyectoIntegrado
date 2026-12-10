@@ -41,6 +41,16 @@ const routes: RouteRecordRaw[] = [
         name: 'Seguimiento',
         component: () => import('../views/admin/SeguimientoView.vue'),
         meta: { title: 'Seguimiento de flota', descripcion: 'Mapa de furgones en ruta (simulación)' }
+      },
+      {
+        path: 'equipo',
+        name: 'Equipo',
+        component: () => import('../views/admin/EquipoView.vue'),
+        meta: {
+          title: 'Equipo de reparto',
+          descripcion: 'Choferes de la flota',
+          roles: ['administrador']
+        }
       }
     ]
   },
