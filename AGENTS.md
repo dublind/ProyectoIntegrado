@@ -54,8 +54,8 @@ Las respuestas del cliente incorporadas el 13/10/2026 (PBI 42/43) prevalecen sob
    * A los **30 días** sin devolución: Pasa a bodega de *no retornados*.
    * A los **60 días**: Baja definitiva con marca persistente en la ficha de cliente para exigir retorno antes de autorizar nuevos pedidos.
 4. **Regla de 45 transferencias bancarias (eliminada):**
-   * La rotación automática entre cuentas al llegar a 45 comprobantes se quitó del frontend por riesgo de incumplimiento tributario ante el SII.
-   * Todas las transferencias se abonan a una cuenta única. Reactivarla solo si el cliente lo vuelve a requerir y lo valida con su contador.
+   * La rotación automática entre cuentas al llegar a 45 comprobantes no corre en el panel ni en el servidor, por riesgo de incumplimiento tributario ante el SII.
+   * Todas las transferencias se abonan a una cuenta única: la cuenta activa, o la de menor id si ninguna está activa. Reactivarla solo si el cliente lo vuelve a requerir y lo valida con su contador.
 5. **Promesa de servicio al cliente:**
    * La confirmación indica: *"Su pedido será entregado mañana"* (sin franja horaria rígida para evitar impaciencia o fricción por tráfico).
 

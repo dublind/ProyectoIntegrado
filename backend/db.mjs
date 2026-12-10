@@ -72,14 +72,17 @@ export async function openDatabase({ memory = false, password, dataDir, connecti
   }
   // Base nueva: modelo de Agustín + extensión del Sprint 1 + usuarios iniciales.
   // En PostgreSQL gestionado un candado evita que dos instancias la creen a la vez.
-  if (db.withLock) await db.withLock((locked) => initialize(locked, { memory, password, url }));
-  else await initialize(db, { memory, password, url });
+  if (db.withLock)
+    await db.withLock((locked) => initialize(locked, { memory, password, url, dataDir }));
+  else await initialize(db, { memory, password, url, dataDir });
   return db;
 }
 
-async function initialize(db, { memory, password, url }) {
+async function initialize(db, { memory, password, url, dataDir }) {
   if (!(await db.query("SELECT to_regclass('public.schema_local') AS version")).rows[0].version) {
-    // En la nube la contraseña inicial es obligatoria y nunca se escribe en disco ni en los logs
+    // DEMO_PASSWORD (o password de openDatabase) solo siembra usuarios en una base nueva.
+    // Si schema_local ya existe, cambiar la variable no modifica las claves.
+    // En la nube la contraseña inicial es obligatoria y nunca se escribe en disco ni en los logs.
     if (url && !password && !process.env.DEMO_PASSWORD)
       throw new Error('Define DEMO_PASSWORD para crear los usuarios iniciales en PostgreSQL');
     const source = await readFile(root + '/database/source/agustin-original.sql', 'utf8');
@@ -104,7 +107,8 @@ async function initialize(db, { memory, password, url }) {
           [username, nombre],
         );
       }
-      if (!memory && !url) {
+      // Un dataDir de prueba no debe pisar las credenciales del proyecto.
+      if (!memory && !url && !dataDir) {
         await mkdir(root + '/.local', { recursive: true });
         await writeFile(
           root + '/.local/credenciales.txt',

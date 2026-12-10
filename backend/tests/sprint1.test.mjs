@@ -170,7 +170,7 @@ test('PBI 56: alta, consulta, actualización, varias direcciones y duplicados ev
     409,
   );
 });
-test('Pago confirmado es idempotente, deja autor y rota cuenta exactamente al comprobante 45', async () => {
+test('Pago confirmado es idempotente, deja autor y no rota la cuenta al comprobante 45', async () => {
   const { p } = await newOrder();
   await db.query('UPDATE cuenta_bancaria SET comprobantes=44 WHERE activa');
   const { payment, b } = await pay(p);
@@ -179,8 +179,19 @@ test('Pago confirmado es idempotente, deja autor y rota cuenta exactamente al co
   await call(`/payments/${payment.id_pago}/validate`, 'POST', { estado: 'CONFIRMADO' });
   const counters = (await db.query('SELECT * FROM cuenta_bancaria ORDER BY id')).rows;
   assert.equal(counters[0].comprobantes, 45);
-  assert.equal(counters[1].activa, true);
+  assert.equal(counters[0].activa, true);
+  assert.equal(counters[1].activa, false);
   assert.equal(counters[1].comprobantes, 0);
+  assert.equal(
+    Number(
+      (
+        await db.query(
+          "SELECT COUNT(*)::INT n FROM auditoria WHERE accion='Rotación tras 45 comprobantes'",
+        )
+      ).rows[0].n,
+    ),
+    0,
+  );
   const row = (await db.query('SELECT * FROM v_pago_detalle WHERE id_pago=$1', [payment.id_pago]))
     .rows[0];
   assert.equal(row.validado_por, 'administrativo');

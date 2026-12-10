@@ -27,7 +27,7 @@ Lo que este perfil no hace:
 - Abrir **Equipo de reparto**. Si escribe `/equipo`, vuelve a Indicadores.
 - Exportar el libro de movimientos. Eso está en la pantalla técnica y solo lo tiene el dueño.
 
-Usted no crea choferes ni les cambia la clave. Pídale eso al dueño.
+Usted no crea choferes ni les cambia la clave. Pídale eso al dueño. Su propia clave sí: **Cambiar mi clave**, con la clave actual y una nueva de al menos 10 caracteres.
 
 ## Cómo entrar
 
@@ -249,7 +249,9 @@ Si necesita un chofer nuevo, un cambio de nombre, una clave nueva, o que alguien
 
 **Quiero dar de baja un roto o un envase de 60 días.** Ese paso es del dueño, después de la revisión física. Usted clasifica la rotura y coordina el retorno.
 
-**La cuenta del comprobante no es la de siempre.** Mire la cuenta activa en Inventario y en la ventana de la transferencia. Si cambió después de muchos comprobantes, avise a quien mantiene el sistema. La regla del negocio es una sola cuenta. El programa todavía puede pasar a otra al llegar a 45 comprobantes validados.
+**La cuenta del comprobante no es la de siempre.** Mire la cuenta activa en Inventario y en la ventana de la transferencia. El programa no cambia de cuenta al acumular comprobantes. Si el número no es el de la empresa, avise a quien mantiene el sistema.
+
+**Quiero cambiar mi clave.** Presione **Cambiar mi clave**. Hace falta la clave actual. El dueño también puede restablecer la suya desde **Equipo** si usted no puede entrar.
 
 **Necesito un chofer nuevo o cambiarle la clave.** Eso lo hace el dueño en **Equipo**. Usted no tiene ese menú. Si abre `/equipo`, vuelve a Indicadores.
 

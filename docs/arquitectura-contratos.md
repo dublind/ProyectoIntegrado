@@ -19,11 +19,13 @@ Las rutas de negocio requieren sesión, salvo el link de pago (`/pago/:token`) y
 | Ruta | Método | Perfil / operación |
 | --- | --- | --- |
 | `/api/auth/login`, `/auth/me`, `/auth/logout` | POST, GET, POST | Acceso local, consulta y revocación |
+| `/api/auth/password` | POST | Cualquier sesión: `{ actual, nueva }` (mínimo 10). Cierra las otras sesiones de esa cuenta. No devuelve ni registra la clave |
+| `/api/usuarios`, `/api/usuarios/:username/clave` | GET, POST | Solo administrador: lista de ventas y restablecer su clave (`{ nueva }`), sin la clave anterior |
 | `/api/clients`, `/clients/:id` | GET/POST, GET/PATCH | Administrador/administrativo; duplicados por teléfono/RUT; ficha y último pedido |
 | `/api/addresses`, `/addresses/:id` | POST/PATCH | Alta/actualización; no trasladar dirección a otro cliente |
 | `/api/orders`, `/orders/:id` | POST/GET | Crear pedido/detalle e historial |
 | `/api/orders/:id/authorize` | POST | Solo administrativo; `CON_RETORNO` o `SIN_RETORNO` y motivo |
-| `/api/payments`, `/payments/:id/validate` | POST | Referencia, medio y monto; confirmar/rechazar con autor/fecha. Un link Webpay no se confirma por esta vía |
+| `/api/payments`, `/payments/:id/validate` | POST | Solo transferencia: referencia, monto, confirmar/rechazar con autor/fecha. `WEBPAY` se rechaza. La cuenta es la activa (o la de menor id) y no rota a los 45 comprobantes |
 | `/api/payments/:id/webpay` | POST | Link de pago Webpay Plus (integración) para cualquier pedido con saldo. Si el medio era transferencia, pasa a Webpay. Lo abre el cliente sin sesión en `/pago/:token` |
 | `/api/payments/webpay/retorno` | GET/POST | Retorno de Transbank: commit idempotente, anulación o timeout |
 | `/api/vehicles`, `/vehicles/:id` | POST/PATCH/DELETE | Capacidades, edición y desactivación preservando historial |
@@ -47,10 +49,11 @@ Las rutas de negocio requieren sesión, salvo el link de pago (`/pago/:token`) y
 
 ## Fallos de integración
 
-- **Webpay:** el panel entrega un link de Webpay Plus contra el ambiente de integración de Transbank (`WEBPAY_ENV=integration`) para cualquier pedido impago, también si se tomó por transferencia; en ese caso `medio_preferido` pasa a `WEBPAY`. El commit lo hace el servidor al retorno, una sola vez; anulación, timeout o rechazo dejan el pedido pendiente y no lo encolan dos veces. No hay credenciales ni host de producción en esta versión. El registro manual (`POST /payments` + validar) sigue para transferencias de cualquier pedido impago; no confirma un link Webpay.
+- **Webpay:** el panel entrega un link de Webpay Plus contra el ambiente de integración de Transbank (`WEBPAY_ENV=integration`) para cualquier pedido impago, también si se tomó por transferencia; en ese caso `medio_preferido` pasa a `WEBPAY`. El commit lo hace el servidor al retorno, una sola vez; anulación, timeout o rechazo dejan el pedido pendiente y no lo encolan dos veces. No hay credenciales ni host de producción en esta versión. El registro manual (`POST /payments` + validar) es solo para transferencias. Un cuerpo con medio `WEBPAY`, o validar un pago que ya es Webpay, responde 409: Transbank es el único que confirma ese medio.
+- **Cuenta de transferencia:** una sola cuenta, la activa o la de menor id si ninguna lo está. El contador de comprobantes sube y no cambia de cuenta a los 45.
 - **WhatsApp:** la coordinación es humana; la app conserva motivo/autorización. El adaptador futuro necesita número, permisos y plantillas; un fallo de envío no supone aceptación del cliente ni modificación de stock.
 - **Geografía:** se ordenan coordenadas reales guardadas en las direcciones (latitud/longitud), con ubicaciones faltantes al final. Esto es orden geográfico básico; no se declara optimización vial. El enlace Maps permite revisar la dirección.
-- **Sin conexión:** el chofer mantiene su última ruta local y almacena entregas/retiros en IndexedDB con evento único. El servidor valida al recuperar conexión; conflictos permanecen visibles. No se cachean sesiones ni pagos en el service worker. Un registro en cola no se muestra como confirmado por el servidor.
+- **Sin conexión:** el chofer mantiene su última ruta local y almacena entregas/retiros en IndexedDB con evento único. Al volver la red se reintentan. Un 401, un 403 de sesión, un corte, un 429 o un 5xx dejan la acción en la cola. Un 409 o un 422 (u otro rechazo de negocio) sale de la cola y queda en la lista de rechazadas, visible. No se cachean sesiones ni pagos en el service worker. Un registro en cola no se muestra como confirmado por el servidor.
 - **Datos:** consultas parametrizadas; transacciones para inventario/pago/entrega; libro inmutable y saldos no negativos. No se ejecutan DROP en cada arranque.
 
 ## Integración oficial con Supabase

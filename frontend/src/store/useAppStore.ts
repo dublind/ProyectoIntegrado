@@ -2,6 +2,17 @@ import { computed, reactive } from 'vue';
 import type { Actividad, MedioPago, Pedido, TurnoDespacho, Vehiculo } from '../types';
 import { api, ApiError, event, type Row } from '../services/api';
 import { queue } from '../services/offline';
+import {
+  conservarEnCola,
+  esErrorDeSesion,
+  guardarRechazada,
+  leerRechazadas,
+  leerSesionVencida,
+  limpiarSesionVencida,
+  marcarSesionVencida,
+  quitarRechazada,
+  type AccionRechazada
+} from './colaChofer';
 import { BODEGA_CENTRAL, geocodificarSimulado, ordenarRutaLocal } from '../utils/geo';
 import { optimizarOrden } from '../utils/rutas';
 import { diasDesde, hoyISO } from '../utils/formato';
@@ -25,6 +36,15 @@ export interface ChoferCuenta {
   rol: 'chofer';
   activo: boolean;
 }
+
+export interface VentaCuenta {
+  username: string;
+  nombre: string;
+  rol: 'administrativo';
+  activo: boolean;
+}
+
+export type { AccionRechazada };
 
 export interface CargaFurgon {
   total: number; // envases a bordo
@@ -81,6 +101,8 @@ class AppStore {
     errorCarga: '',
     modoOffline: false,
     pendientesSincronizar: 0,
+    sesionVencida: false,
+    rechazadas: [] as AccionRechazada[],
     actualizadoEn: ''
   });
 
@@ -91,6 +113,9 @@ class AppStore {
   private ultimaActividad = -1;
   private oyentesRemotos: ((nuevas: Actividad[]) => void)[] = [];
   private pendientes: AccionPendiente[] = [];
+  private esperandoSesion = false;
+  private sincronizando = false;
+  private proximoReintento = 0;
   private rutasEnCalculo = new Set<string>();
   private leyendo: Promise<void> | null = null;
   private releer = false;
@@ -110,15 +135,22 @@ class AppStore {
       this.primeraCarga = null;
     }
     if (!this.primeraCarga) {
-      this.primeraCarga = this.recargar().catch(err => {
-        this.state.errorCarga = (err as Error).message;
-      });
-      void this.cargarPendientes();
+      // Una sesión nueva (o la misma cuenta que volvió a entrar) puede reenviar la cola.
+      this.esperandoSesion = false;
+      this.proximoReintento = 0;
+      this.primeraCarga = (async () => {
+        await this.recargar().catch(err => {
+          this.state.errorCarga = (err as Error).message;
+        });
+        await this.cargarPendientes();
+      })();
       if (typeof window !== 'undefined') {
         this.temporizador = setInterval(() => {
           if (document.visibilityState !== 'visible') return;
-          if (this.enVivo && Date.now() - this.ultimaLectura < RESPALDO_EN_VIVO_MS) return;
-          void this.recargar().catch(() => undefined);
+          if (!(this.enVivo && Date.now() - this.ultimaLectura < RESPALDO_EN_VIVO_MS)) {
+            void this.recargar().catch(() => undefined);
+          }
+          void this.sincronizarPendientes();
         }, INTERVALO_MS);
         this.abrirCanal();
         window.addEventListener('online', this.alReconectar);
@@ -142,7 +174,13 @@ class AppStore {
     this.primeraCarga = null;
     this.ultimaActividad = -1;
     this.pendientes = [];
-    Object.assign(this.state, estadoVacio(), { cargado: false, errorCarga: '', pendientesSincronizar: 0 });
+    this.esperandoSesion = false;
+    this.sincronizando = false;
+    this.proximoReintento = 0;
+    // La cola en el teléfono y las rechazadas quedan guardadas: cerrar sesión no las borra.
+    Object.assign(this.state, estadoVacio(), {
+      cargado: false, errorCarga: '', pendientesSincronizar: 0, sesionVencida: false, rechazadas: []
+    });
   }
 
   /**
@@ -194,7 +232,7 @@ class AppStore {
         this.avisarActividadRemota(datos.auditoria ?? []);
         void this.optimizarPendientes();
       } catch (err) {
-        if (err instanceof ApiError && err.status === 401) this.detener();
+        if (err instanceof ApiError && err.status === 401) this.pausarPorSesion();
         throw err;
       } finally {
         this.leyendo = null;
@@ -651,6 +689,23 @@ class AppStore {
     return this.enviar<ChoferCuenta>(`/choferes/${encodeURIComponent(username)}/activar`);
   }
 
+  cambiarMiClave(actual: string, nueva: string) {
+    return api('/auth/password', 'POST', { actual, nueva });
+  }
+
+  listarVentas() {
+    return api<VentaCuenta[]>('/usuarios');
+  }
+
+  restablecerClaveVentas(username: string, nueva: string) {
+    return api(`/usuarios/${encodeURIComponent(username)}/clave`, 'POST', { nueva });
+  }
+
+  descartarRechazada(id: string) {
+    this.state.rechazadas = this.state.rechazadas.filter(r => r.id !== id);
+    quitarRechazada(id);
+  }
+
   // Exclusivo administrador: baja de envase no retornado tras 60 días (queda marca en ficha)
   darDeBajaNoRetornado(registroId: string) {
     return this.enviar(`/returns/${registroId}/writeoff`, { evidencia: 'Revisión del administrador: 60 días sin devolución' });
@@ -774,10 +829,54 @@ class AppStore {
         })
         .sort((a, b) => a.orden - b.orden);
       this.state.pendientesSincronizar = this.pendientes.length;
-      if (this.pendientes.length && !this.state.modoOffline && navigator.onLine) void this.sincronizarPendientes();
+      this.state.rechazadas = leerRechazadas(this.usuario);
+      const aviso = leerSesionVencida();
+      this.state.sesionVencida = aviso?.username === this.usuario && this.pendientes.length > 0;
+      if (!this.pendientes.length && aviso?.username === this.usuario) {
+        this.state.sesionVencida = false;
+        limpiarSesionVencida();
+      }
+      const enLinea = typeof navigator === 'undefined' || navigator.onLine;
+      if (this.pendientes.length && !this.state.modoOffline && enLinea && !this.esperandoSesion) {
+        await this.sincronizarPendientes();
+      }
     } catch {
-      /* sin IndexedDB */
+      /* sin IndexedDB: no se borra el aviso de sesión, porque la cola puede seguir en el teléfono */
     }
+  }
+
+  // La sesión murió (deploy, 8 horas o clave cambiada). Se deja de consultar, pero la cola queda.
+  private pausarPorSesion() {
+    this.esperandoSesion = true;
+    this.primeraCarga = null;
+    clearInterval(this.temporizador);
+    this.temporizador = undefined;
+    this.canal?.close();
+    this.canal = null;
+    this.enVivo = false;
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', this.alReconectar);
+      document.removeEventListener('visibilitychange', this.alVolver);
+    }
+    if (this.pendientes.length) {
+      this.state.sesionVencida = true;
+      this.state.pendientesSincronizar = this.pendientes.length;
+      marcarSesionVencida(this.usuario, this.pendientes.length);
+    } else {
+      this.state.errorCarga = 'La sesión venció. Vuelve a iniciar sesión.';
+    }
+  }
+
+  private anotarRechazo(item: AccionPendiente, mensaje: string) {
+    const fila: AccionRechazada = {
+      id: item.id,
+      username: item.username || this.usuario,
+      path: item.path,
+      mensaje,
+      cuando: new Date().toISOString()
+    };
+    this.state.rechazadas = [...this.state.rechazadas.filter(r => r.id !== fila.id), fila];
+    guardarRechazada(fila);
   }
 
   private aplicarParches() {
@@ -802,24 +901,43 @@ class AppStore {
     }
   }
 
-  /** Envía en orden las acciones guardadas sin conexión. */
+  /** Envía en orden las acciones guardadas sin conexión. El mismo `evento` evita duplicar al reintentar. */
   async sincronizarPendientes() {
-    if (this.state.modoOffline || !this.pendientes.length) return;
-    const errores: string[] = [];
-    while (this.pendientes.length) {
-      const item = this.pendientes[0];
-      try {
-        await api(item.path, 'POST', item.body);
-      } catch (err) {
-        if (!(err instanceof ApiError)) break; // sigue sin red: se reintenta después
-        errores.push(err.message); // el servidor la rechazó (por ejemplo, ya resuelta): se descarta
+    if (this.sincronizando || this.state.modoOffline || !this.pendientes.length || this.esperandoSesion) return;
+    if (Date.now() < this.proximoReintento) return;
+    this.sincronizando = true;
+    try {
+      while (this.pendientes.length) {
+        const item = this.pendientes[0];
+        try {
+          await api(item.path, 'POST', item.body);
+        } catch (err) {
+          if (conservarEnCola(err)) {
+            const apiErr = err instanceof ApiError ? err : null;
+            if (apiErr && esErrorDeSesion(apiErr.status, apiErr.message)) {
+              this.pausarPorSesion();
+            } else if (apiErr && (apiErr.status === 429 || apiErr.status >= 500)) {
+              this.proximoReintento = Date.now() + 15000;
+            } else {
+              this.proximoReintento = Date.now() + 4000;
+            }
+            this.state.pendientesSincronizar = this.pendientes.length;
+            if (!this.esperandoSesion) await this.recargar().catch(() => undefined);
+            return;
+          }
+          const mensaje = err instanceof Error ? err.message : 'La oficina rechazó la acción';
+          this.anotarRechazo(item, mensaje);
+        }
+        this.pendientes.shift();
+        await queue.remove(item.id).catch(() => undefined);
+        this.state.pendientesSincronizar = this.pendientes.length;
       }
-      this.pendientes.shift();
-      await queue.remove(item.id).catch(() => undefined);
+      this.state.sesionVencida = false;
+      if (leerSesionVencida()?.username === this.usuario) limpiarSesionVencida();
+      await this.recargar().catch(() => undefined);
+    } finally {
+      this.sincronizando = false;
     }
-    this.state.pendientesSincronizar = this.pendientes.length;
-    await this.recargar().catch(() => undefined);
-    if (errores.length) throw new Error(`Algunas acciones guardadas no se aplicaron: ${errores.join(' ')}`);
   }
 
   /** Activa o desactiva el modo sin conexión del chofer (al volver, envía lo pendiente). */

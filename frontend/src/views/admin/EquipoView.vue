@@ -80,6 +80,46 @@
       Aún no hay choferes. Crea el primero para asignarlo a un furgón.
     </p>
 
+    <section class="card ventas">
+      <h2>Cuenta de ventas</h2>
+      <p class="ayuda">
+        Restablece la clave de quien coordina pedidos. No hace falta la clave anterior.
+        Las sesiones abiertas de esa cuenta se cierran.
+      </p>
+      <p v-if="!ventas.length" class="ayuda">No hay cuenta de ventas.</p>
+      <article v-for="v in ventas" :key="v.username" class="venta">
+        <div>
+          <strong>{{ v.nombre }}</strong>
+          <span class="usuario">{{ v.username }}</span>
+        </div>
+        <button type="button" class="btn btn-secondary btn-bloque" @click="abrirVentas(v)">
+          Restablecer clave
+        </button>
+      </article>
+      <form v-if="ventaElegida" class="formulario" @submit.prevent="guardarVentas">
+        <p class="ayuda">Nueva clave para <strong>{{ ventaElegida.nombre }}</strong>. Mínimo 10 caracteres.</p>
+        <div class="form-group">
+          <label for="eq-ventas-clave">Clave nueva</label>
+          <input
+            id="eq-ventas-clave"
+            v-model="claveVentas"
+            required
+            type="password"
+            minlength="10"
+            maxlength="200"
+            autocomplete="new-password"
+          />
+        </div>
+        <p v-if="errorVentas" class="field-error" role="alert">{{ errorVentas }}</p>
+        <div class="form-acciones">
+          <button type="button" class="btn btn-secondary btn-bloque" @click="cerrarVentas">Cancelar</button>
+          <button class="btn btn-primary btn-bloque" :disabled="ocupado">
+            {{ ocupado ? 'Guardando…' : 'Guardar clave' }}
+          </button>
+        </div>
+      </form>
+    </section>
+
     <article v-for="c in lista" :key="c.username" class="card chofer-card">
       <div class="chofer-head">
         <div class="chofer-id">
@@ -154,7 +194,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue';
 import { UserPlus } from 'lucide-vue-next';
-import { appStore, type ChoferCuenta } from '../../store/useAppStore';
+import { appStore, type ChoferCuenta, type VentaCuenta } from '../../store/useAppStore';
 import { notificar } from '../../store/useToast';
 
 const lista = ref<ChoferCuenta[]>([]);
@@ -166,6 +206,10 @@ const elegido = ref<ChoferCuenta | null>(null);
 const confirmar = ref<ChoferCuenta | null>(null);
 const formEl = ref<HTMLFormElement | null>(null);
 const form = ref({ username: '', nombre: '', password: '' });
+const ventas = ref<VentaCuenta[]>([]);
+const ventaElegida = ref<VentaCuenta | null>(null);
+const claveVentas = ref('');
+const errorVentas = ref('');
 
 const tituloFormulario = computed(() => {
   if (modo.value === 'nombre') return 'Editar nombre';
@@ -174,7 +218,36 @@ const tituloFormulario = computed(() => {
 });
 
 async function cargar() {
-  lista.value = await appStore.listarChoferes();
+  const [choferes, cuentas] = await Promise.all([appStore.listarChoferes(), appStore.listarVentas()]);
+  lista.value = choferes;
+  ventas.value = cuentas;
+}
+
+function abrirVentas(cuenta: VentaCuenta) {
+  ventaElegida.value = cuenta;
+  claveVentas.value = '';
+  errorVentas.value = '';
+}
+
+function cerrarVentas() {
+  ventaElegida.value = null;
+  claveVentas.value = '';
+  errorVentas.value = '';
+}
+
+async function guardarVentas() {
+  if (!ventaElegida.value) return;
+  ocupado.value = true;
+  errorVentas.value = '';
+  try {
+    await appStore.restablecerClaveVentas(ventaElegida.value.username, claveVentas.value);
+    notificar('Clave restablecida. Avísela por un medio privado.', 'exito');
+    cerrarVentas();
+  } catch (err) {
+    errorVentas.value = (err as Error).message;
+  } finally {
+    ocupado.value = false;
+  }
 }
 
 cargar()
@@ -276,6 +349,29 @@ async function activar(c: ChoferCuenta) {
   gap: 14px;
   max-width: 640px;
   min-width: 0;
+}
+
+.ventas {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ventas h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.venta {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.venta > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .intro,

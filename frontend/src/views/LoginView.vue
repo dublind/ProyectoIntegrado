@@ -12,6 +12,10 @@
       <form class="login-card" @submit.prevent="entrar">
         <h2>Iniciar sesión</h2>
         <p class="login-sub">Ingresa con la cuenta de tu perfil: administración, ventas o chofer.</p>
+        <p v-if="avisoCola" class="login-aviso" role="alert">
+          La sesión anterior venció con {{ avisoCola.cantidad }} acción(es) del reparto todavía en este teléfono.
+          Al entrar se reintentan solas y no se duplican.
+        </p>
 
         <label>
           Usuario
@@ -38,6 +42,7 @@ import { useRoute, useRouter } from 'vue-router';
 import logoMarca from '../assets/aguamantra-marca.jpg';
 import paisaje from '../assets/aguamantra-paisaje.jpg';
 import { iniciarSesion, inicioPorRol } from '../store/useSession';
+import { leerSesionVencida } from '../store/colaChofer';
 import { puedeEntrar } from '../router/acceso';
 
 const route = useRoute();
@@ -46,6 +51,7 @@ const usuario = ref('');
 const clave = ref('');
 const error = ref('');
 const enviando = ref(false);
+const avisoCola = leerSesionVencida();
 
 async function entrar() {
   error.value = '';
@@ -136,6 +142,16 @@ async function entrar() {
   margin-top: -8px;
   font-size: 0.9rem;
   color: var(--zun-gris);
+}
+
+.login-aviso {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fff7ed;
+  color: #9a3412;
+  border: 1px solid #fdba74;
+  font-size: 0.9rem;
 }
 
 .login-card label {

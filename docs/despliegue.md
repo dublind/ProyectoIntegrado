@@ -29,7 +29,7 @@ Límites del plan Free de Supabase a vigilar: 500 MB de base, el proyecto se pau
 
 - `backend/db.mjs`: con `DATABASE_URL` usa PostgreSQL (`pg`) con la misma interfaz que PGlite; sin ella, PGlite local en `.local/postgres`. El pool usa pocos clientes (`PG_POOL_MAX`, por defecto 3, tope 10), los suelta a los 5 s de ocio, los recicla a los 5 min y reintenta los cortes del pooler. Un cliente roto no vuelve al pool.
 - El esquema se aplica **una sola vez**: si existe `schema_local` no se vuelve a sembrar, y un candado de transacción (`pg_advisory_xact_lock`) evita que dos instancias lo creen a la vez. Los cambios posteriores (`database/sprint2-avisos.sql`, `database/sprint3-cuadratura.sql`, `database/sprint4-planificacion.sql`, `database/sprint5-formatos.sql`, `database/sprint6-webpay.sql`) son idempotentes y se aplican en cada inicio.
-- Usuarios iniciales: `ignacio` (administrador), `administrativo`, `chofer`, con la contraseña de la variable `DEMO_PASSWORD`. En la nube nunca se escribe en disco ni en los logs.
+- Usuarios iniciales: `ignacio` (administrador), `administrativo`, `chofer`. `DEMO_PASSWORD` solo se usa al crear la base (cuando todavía no existe `schema_local`). Un arranque posterior no vuelve a escribir esas claves: cada persona las cambia en la app y el dueño puede restablecer la de ventas. En la nube la contraseña inicial nunca se escribe en disco ni en los logs.
 - Seguridad: Data API de Supabase desactivada al crear el proyecto y RLS activo en todas las tablas de `public` (el servidor usa el rol `postgres`, que tiene BYPASSRLS).
 
 ## Variables en Railway (servicio `web`)
@@ -38,7 +38,7 @@ Límites del plan Free de Supabase a vigilar: 500 MB de base, el proyecto se pau
 | --- | --- |
 | `DATABASE_URL` | Cadena del pooler de Supabase. Hoy es el session pooler (puerto 5432). El pooler transaccional (puerto 6543) también sirve: ver la nota de abajo |
 | `PG_POOL_MAX` | Opcional. Clientes del pool (por defecto 3, máximo 10). No hace falta definirla |
-| `DEMO_PASSWORD` | Contraseña inicial de los tres usuarios (cambiarla antes de compartir la URL) |
+| `DEMO_PASSWORD` | Contraseña con la que se siembran los tres usuarios, solo la primera vez que se crea la base. Cambiarla después no actualiza las claves ya guardadas |
 | `TRUST_PROXY=1` | Límite de intentos de login por IP real (`X-Forwarded-For`) |
 | `WEBPAY_ENV` | `integration`. Cualquier otro valor, incluido `production`, rechaza el pago. Si no se define, queda en integración |
 | `WEBPAY_COMMERCE_CODE` | `597055555532` (código público de Webpay Plus en integración). Si no se define, el servidor usa ese mismo código |

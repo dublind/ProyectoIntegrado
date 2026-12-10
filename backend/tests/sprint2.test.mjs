@@ -66,7 +66,7 @@ async function newOrder(quantity = 2, telefono = phone()) {
   });
   return { c, d, p };
 }
-async function register(p, medio = 'WEBPAY', evento = randomUUID()) {
+async function register(p, medio = 'TRANSFERENCIA', evento = randomUUID()) {
   return call('/payments', 'POST', {
     id_pedido: p.id_pedido,
     medio,
@@ -85,8 +85,8 @@ const notices = (evento) =>
 test('PBI 76/61: pago duplicado o callback repetido libera el pedido una sola vez', async () => {
   const { p } = await newOrder();
   const evento = randomUUID();
-  const payment = await register(p, 'WEBPAY', evento);
-  assert.equal((await register(p, 'WEBPAY', evento)).id_pago, payment.id_pago);
+  const payment = await register(p, 'TRANSFERENCIA', evento);
+  assert.equal((await register(p, 'TRANSFERENCIA', evento)).id_pago, payment.id_pago);
   await confirm(payment);
   await confirm(payment);
   assert.equal(await stopsOf(p.id_pedido), 1);
@@ -98,7 +98,13 @@ test('PBI 76/61: pago duplicado o callback repetido libera el pedido una sola ve
   await call(
     '/payments',
     'POST',
-    { id_pedido: p.id_pedido, medio: 'WEBPAY', monto: 1000, evento: randomUUID() },
+    {
+      id_pedido: p.id_pedido,
+      medio: 'TRANSFERENCIA',
+      monto: 1000,
+      comprobante: 'OTRO',
+      evento: randomUUID(),
+    },
     'administrativo',
     409,
   );

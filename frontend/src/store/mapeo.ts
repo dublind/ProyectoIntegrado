@@ -135,6 +135,8 @@ function textoActividad(a: Row, pedidos: Map<number, Row>): { texto: string; tip
     case 'Editar chofer': return { texto: `Datos del chofer ${d.nombre ?? a.entidad} actualizados.`, tipo: 'info' };
     case 'Desactivar chofer': return { texto: `Chofer ${a.entidad} desactivado.`, tipo: 'alerta' };
     case 'Activar chofer': return { texto: `Chofer ${a.entidad} puede volver a iniciar sesión.`, tipo: 'exito' };
+    case 'Cambiar clave': return { texto: 'Clave actualizada. Las otras sesiones de esta cuenta se cerraron.', tipo: 'info' };
+    case 'Restablecer clave de ventas': return { texto: `Clave de ventas restablecida (${a.entidad}).`, tipo: 'alerta' };
     default: return null; // registros técnicos (revisión de plazos, guardar cliente o dirección...)
   }
 }

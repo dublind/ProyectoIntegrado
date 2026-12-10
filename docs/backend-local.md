@@ -27,7 +27,8 @@ Para editar con recarga inmediata: detener la instancia anterior y ejecutar `npm
 - Inicio de sesión por contraseña, permisos en servidor y pantallas por perfil.
 - Alta, consulta y actualización de clientes y varias direcciones; validación y duplicados.
 - Pedidos prellenados por último pedido, detalle/historial y autorización por no retornados.
-- Modelo de pago de Agustín: medios, comprobantes, confirmación, rechazo, fecha y responsable. Link de Webpay Plus en el ambiente de integración de Transbank (commit al retorno) y transferencias revisadas; rotación a 45 comprobantes.
+- Modelo de pago de Agustín: medios, comprobantes, confirmación, rechazo, fecha y responsable. Link de Webpay Plus en el ambiente de integración de Transbank (commit al retorno) y transferencias revisadas en una sola cuenta activa. Un pago con medio Webpay no se registra ni se confirma por la revisión manual.
+- Cada usuario cambia su propia clave (`POST /api/auth/password`, con la clave actual). El dueño restablece la de ventas (`POST /api/usuarios/:username/clave`). `DEMO_PASSWORD` solo crea `ignacio`, `administrativo` y `chofer` cuando la base se inicializa por primera vez; cambiar la variable después no modifica las claves.
 - Libro de inventario inmutable, cantidades reales, stock/capacidad y clasificación de rotos sin baja inmediata.
 - Vehículos con capacidades y desactivación, turno con asignación opcional, carga y salida, paradas geográficas y vista móvil.
 - Ausencia, entrega parcial aceptada con saldo al siguiente turno y pago original; retiro pendiente, alertas fechadas, 30/60 días y baja por administrador.

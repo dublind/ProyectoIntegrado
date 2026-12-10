@@ -24,12 +24,31 @@
         </button>
       </header>
 
-      <div v-if="appStore.state.modoOffline || appStore.state.pendientesSincronizar" class="offline-banner">
+      <div v-if="appStore.state.sesionVencida" class="offline-banner banner-sesion" role="alert">
+        <p>
+          La sesión venció y hay {{ appStore.state.pendientesSincronizar }} acción(es) guardadas en este teléfono.
+          No se borraron. Vuelve a iniciar sesión para enviarlas.
+        </p>
+        <button type="button" class="btn btn-secondary btn-sm" @click="salir">Iniciar sesión</button>
+      </div>
+      <div v-if="appStore.state.modoOffline || appStore.state.pendientesSincronizar" class="offline-banner" role="status">
         <template v-if="appStore.state.modoOffline">Sin conexión: los cambios se guardan en el teléfono y se envían al
           reconectar.</template>
         <template v-if="appStore.state.pendientesSincronizar">
-          {{ ` ${appStore.state.pendientesSincronizar} acción(es) por enviar a la oficina.` }}
+          {{ ` ${appStore.state.pendientesSincronizar} acción(es) guardadas en el teléfono, pendientes de enviar a la oficina.` }}
         </template>
+      </div>
+      <div v-if="appStore.state.rechazadas.length" class="offline-banner banner-rechazo" role="alert">
+        <p>Acciones rechazadas. No se van a reenviar.</p>
+        <ul>
+          <li v-for="r in appStore.state.rechazadas" :key="r.id">
+            <span>{{ r.mensaje }}</span>
+            <button type="button" @click="appStore.descartarRechazada(r.id)">Quitar</button>
+          </li>
+        </ul>
+      </div>
+      <div class="clave-fila">
+        <CambiarClave compacto />
       </div>
 
       <!-- ===================== SIN RUTA ===================== -->
@@ -296,6 +315,7 @@ import {
 } from 'lucide-vue-next';
 import paisaje from '../../assets/aguamantra-paisaje.jpg';
 import { appStore } from '../../store/useAppStore';
+import CambiarClave from '../../components/CambiarClave.vue';
 import { notificar } from '../../store/useToast';
 import { BODEGA_CENTRAL } from '../../utils/geo';
 import { enlacesRutaGoogleMaps } from '../../utils/rutas';
@@ -357,7 +377,16 @@ const avisoSiguiente = computed(() => {
 async function cambiarConexion() {
   try {
     await appStore.cambiarModoOffline(!appStore.state.modoOffline);
-    if (!appStore.state.modoOffline) notificar('Conectado: la oficina ya ve tus cambios.', 'exito', 2800);
+    if (appStore.state.modoOffline) return;
+    if (appStore.state.sesionVencida) {
+      notificar('La sesión venció. Entra de nuevo para enviar lo que quedó guardado.', 'error', 6000);
+    } else if (appStore.state.rechazadas.length) {
+      notificar('Hay acciones rechazadas. Revisa el aviso en la ruta.', 'error', 6000);
+    } else if (appStore.state.pendientesSincronizar) {
+      notificar('Siguen acciones por enviar. Se reintentan solas.', 'info', 4000);
+    } else {
+      notificar('Conectado: la oficina ya ve tus cambios.', 'exito', 2800);
+    }
   } catch (err) {
     notificar((err as Error).message, 'error', 6000);
   }
@@ -744,6 +773,42 @@ async function enviarNovedad() {
   color: #92400e;
   font-size: 0.8rem;
   border-bottom: 1px solid rgba(245, 158, 11, 0.4);
+}
+
+.banner-sesion {
+  background: #fff7ed;
+  color: #9a3412;
+  border-bottom: 2px solid #c2410c;
+}
+
+.banner-sesion p,
+.banner-rechazo p {
+  margin: 0 0 8px;
+}
+
+.banner-rechazo {
+  background: #fef2f2;
+  color: #991b1b;
+  border-bottom: 2px solid #dc2626;
+}
+
+.banner-rechazo ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.banner-rechazo button {
+  margin-left: 8px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.clave-fila {
+  padding: 6px 16px 0;
 }
 
 /* ==========================================================================

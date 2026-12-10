@@ -27,7 +27,12 @@ before(async () => {
     await call(
       '/inventory/0/initial',
       'POST',
-      { cantidad: 100, motivo: 'Stock de prueba', evento: randomUUID(), id_producto: p.id_producto },
+      {
+        cantidad: 100,
+        motivo: 'Stock de prueba',
+        evento: randomUUID(),
+        id_producto: p.id_producto,
+      },
       'ignacio',
     );
   }
@@ -116,10 +121,26 @@ test('Solo el administrador cambia precio y cupos; un formato inactivo no se ven
   assert.equal(Number(p.precio_unitario), 2500);
 
   await call(`/products/${b10.id_producto}`, 'PATCH', { activo: false }, 'ignacio');
-  const err = await call('/orders', 'POST', { id_cliente: p.id_cliente, id_direccion: p.id_direccion_entrega, cantidad: 1, id_producto: b10.id_producto }, 'administrativo', 409);
+  const err = await call(
+    '/orders',
+    'POST',
+    {
+      id_cliente: p.id_cliente,
+      id_direccion: p.id_direccion_entrega,
+      cantidad: 1,
+      id_producto: b10.id_producto,
+    },
+    'administrativo',
+    409,
+  );
   assert.match(err.error, /no está a la venta/);
   await call(`/products/${b20.id_producto}`, 'PATCH', { activo: false }, 'ignacio', 409);
-  await call(`/products/${b10.id_producto}`, 'PATCH', { activo: true, precio: Number(b10.precio) }, 'ignacio');
+  await call(
+    `/products/${b10.id_producto}`,
+    'PATCH',
+    { activo: true, precio: Number(b10.precio) },
+    'ignacio',
+  );
 });
 
 test('CA 5: un furgón de 20 cupos lleva 40 bidones de 10 L y rechaza uno más', async () => {
@@ -140,7 +161,13 @@ test('CA 5: un furgón de 20 cupos lleva 40 bidones de 10 L y rechaza uno más',
   );
   assert.match(err.error, /20\/20 cupos/);
   // Un bidón de 20 L tampoco cabe; la capacidad no puede bajar de lo planificado
-  await call(`/vehicles/${v.id}`, 'PATCH', { patente: v.patente, modelo: v.modelo, capacidad: 19 }, 'administrativo', 409);
+  await call(
+    `/vehicles/${v.id}`,
+    'PATCH',
+    { patente: v.patente, modelo: v.modelo, capacidad: 19 },
+    'administrativo',
+    409,
+  );
 });
 
 test('CA 4 y 6: carga, entrega, vacíos y cierre mueven solo el stock de su formato', async () => {
@@ -152,7 +179,10 @@ test('CA 4 y 6: carga, entrega, vacíos y cierre mueven solo el stock de su form
   const p20 = await newOrder(2, b20);
   await pay(p10);
   await pay(p20);
-  const { turno } = await call(`/orders/${p10.id_pedido}/plan`, 'POST', { vehiculo_id: v.id, fecha });
+  const { turno } = await call(`/orders/${p10.id_pedido}/plan`, 'POST', {
+    vehiculo_id: v.id,
+    fecha,
+  });
   await call(`/orders/${p20.id_pedido}/plan`, 'POST', { vehiculo_id: v.id, fecha });
   await call(`/turns/${turno}/start`, 'POST', {}, 'chofer');
 
@@ -166,9 +196,19 @@ test('CA 4 y 6: carga, entrega, vacíos y cierre mueven solo el stock de su form
   const stops = (await call('/state', 'GET', undefined, 'chofer')).paradasTurnos;
   const stop10 = stops.find((s) => s.pedido_id === p10.id_pedido);
   assert.equal(stop10.litros, 10);
-  await call(`/stops/${stop10.id}/deliver`, 'POST', { entregados: 4, vacios: 3, evento: randomUUID() }, 'chofer');
+  await call(
+    `/stops/${stop10.id}/deliver`,
+    'POST',
+    { entregados: 4, vacios: 3, evento: randomUUID() },
+    'chofer',
+  );
   const stop20 = stops.find((s) => s.pedido_id === p20.id_pedido);
-  await call(`/stops/${stop20.id}/deliver`, 'POST', { entregados: 2, vacios: 2, evento: randomUUID() }, 'chofer');
+  await call(
+    `/stops/${stop20.id}/deliver`,
+    'POST',
+    { entregados: 2, vacios: 2, evento: randomUUID() },
+    'chofer',
+  );
   await call(`/turns/${turno}/close`, 'POST', {}, 'chofer');
 
   s10 = await stock(b10);
@@ -196,7 +236,12 @@ test('Sin llenos de 10 L la salida se bloquea aunque sobren de 20 L', async () =
 
 test('Embotellación por formato', async () => {
   const before = await stock(b10);
-  await call('/inventory/0/fill', 'POST', { cantidad: 2, evento: randomUUID(), id_producto: b10.id_producto }, 'ignacio');
+  await call(
+    '/inventory/0/fill',
+    'POST',
+    { cantidad: 2, evento: randomUUID(), id_producto: b10.id_producto },
+    'ignacio',
+  );
   const after = await stock(b10);
   assert.equal(after.llenosBodega, before.llenosBodega + 2);
   assert.equal(after.vaciosBodega, before.vaciosBodega - 2);
