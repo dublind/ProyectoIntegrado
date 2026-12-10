@@ -54,6 +54,18 @@ describe('Estado de cada pedido según pago, turno y parada', () => {
     expect(pagado.codigo).toBe('PED-2');
   });
 
+  it('un pedido pendiente pasado a Webpay se muestra como Webpay y el aviso queda en la actividad', () => {
+    const e = mapearEstado(api({
+      pedidos: [pedido(28, { medio_preferido: 'WEBPAY' })],
+      pagos: [{ id_pago: 3, id_pedido: 28, medio: 'WEBPAY', estado: 'PENDIENTE', monto: 7000 }],
+      auditoria: [{ id: 4, accion: 'Pasar pedido a Webpay', entidad: 28, actor: 'administrativo', fecha: '2026-12-10T15:00:00.000Z', datos: { anterior: 'TRANSFERENCIA' } }]
+    }), HOY);
+    const pendiente = e.pedidos.find(p => p.id === '28')!;
+    expect(pendiente.estado).toBe('pendiente_pago');
+    expect(pendiente.medioPago).toBe('webpay');
+    expect(e.actividad.map(a => a.texto)).toContain('PED-28 (Carolina) pasa a cobro por Webpay.');
+  });
+
   it('una transferencia confirmada se muestra como transferencia aunque el pedido se haya tomado por Webpay', () => {
     const e = mapearEstado(api({
       pedidos: [pedido(1, { medio_preferido: 'WEBPAY', pagado: '7000' })],
@@ -281,6 +293,24 @@ describe('Acciones del panel llaman a la API', () => {
     expect(llamadas[0]).toEqual({ url: '/api/orders/5/plan', method: 'POST', body: { vehiculo_id: 1, fecha: hoyISO() } });
     expect(llamadas.some(l => l.url === '/api/state')).toBe(true);
     await expect(appStore.asignarPedido('5', '1', '2020-01-01')).rejects.toThrow('ya pasó');
+  });
+
+  it('pide el link de Webpay de un pedido tomado por transferencia', async () => {
+    const llamadas: { url: string; method: string }[] = [];
+    const enlace = `http://127.0.0.1/pago/${'ab'.repeat(32)}`;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      llamadas.push({ url: String(url), method: init.method ?? 'GET' });
+      const datos = String(url).endsWith('/webpay')
+        ? { enlace, id_pago: 3, monto: 7000, reutilizado: false }
+        : api({ pedidos: [pedido(28, { medio_preferido: 'WEBPAY' })] });
+      return { ok: true, status: 200, json: async () => datos } as Response;
+    }));
+    const { appStore } = await import('./useAppStore');
+    const link = await appStore.crearLinkWebpay('28');
+    expect(llamadas[0]).toEqual({ url: '/api/payments/28/webpay', method: 'POST' });
+    expect(link.enlace).toBe(enlace);
+    expect(appStore.state.pedidos.find(p => p.id === '28')?.medioPago).toBe('webpay');
+    expect(appStore.state.pedidos.find(p => p.id === '28')?.estado).toBe('pendiente_pago');
   });
 
   it('muestra el motivo del rechazo del servidor', async () => {

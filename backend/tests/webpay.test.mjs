@@ -388,8 +388,6 @@ test('un link Webpay no se confirma a mano, y producción queda rechazada', asyn
     409,
   );
   await call(`/payments/${order.id_pedido}/webpay`, 'POST', {}, 'chofer', 403);
-  const transfer = await newOrder('TRANSFERENCIA');
-  await call(`/payments/${transfer.id_pedido}/webpay`, 'POST', {}, 'administrativo', 409);
   const missing = await openLink(`${root}/pago/${'ab'.repeat(32)}`);
   assert.equal(missing.status, 404);
   const unknown = await retorno({ token_ws: 'b'.repeat(64) });
@@ -405,6 +403,78 @@ test('un link Webpay no se confirma a mano, y producción queda rechazada', asyn
     if (previous === undefined) delete process.env.WEBPAY_ENV;
     else process.env.WEBPAY_ENV = previous;
   }
+});
+
+test('un pedido por transferencia recibe link de Webpay, pasa a ese medio y al pagarlo queda pagado', async () => {
+  webpay.mode = 'ok';
+  const order = await newOrder('TRANSFERENCIA');
+  assert.equal(order.medio_preferido, 'TRANSFERENCIA');
+  const first = await call(`/payments/${order.id_pedido}/webpay`, 'POST', {});
+  const second = await call(`/payments/${order.id_pedido}/webpay`, 'POST', {});
+  assert.equal(second.enlace, first.enlace);
+  assert.equal(second.reutilizado, true);
+  assert.match(first.enlace, /\/pago\/[a-f0-9]{64}$/);
+  const medio = (
+    await db.query('SELECT medio_preferido FROM pedido WHERE id_pedido=$1', [order.id_pedido])
+  ).rows[0].medio_preferido;
+  assert.equal(medio, 'WEBPAY');
+  const opened = await openLink(first.enlace);
+  assert.equal(opened.status, 200);
+  assert.match(opened.html, /Continuar a Webpay/);
+  const result = await retorno({ token_ws: hiddenToken(opened.html) });
+  assert.match(result.html, /Pago confirmado/);
+  assert.equal(await estadoPedido(order.id_pedido), 'Pagado');
+  const payment = (await pagosDe(order.id_pedido))[0];
+  assert.equal(payment.codigo_estado, 'CONFIRMADO');
+  assert.equal(payment.webpay_estado, 'AUTHORIZED');
+  await call(`/payments/${order.id_pedido}/webpay`, 'POST', {}, 'administrativo', 409);
+});
+
+test('registrar transferencia sigue cobrando un pedido impago, con o sin link de Webpay', async () => {
+  const plain = await newOrder('TRANSFERENCIA');
+  const due = Number(plain.cantidad) * Number(plain.precio_unitario) + Number(plain.recargo ?? 0);
+  const directo = await call('/payments', 'POST', {
+    id_pedido: plain.id_pedido,
+    medio: 'TRANSFERENCIA',
+    monto: due,
+    comprobante: 'TRF-2800',
+    fecha: '2026-12-09',
+    evento: randomUUID(),
+  });
+  await call(`/payments/${directo.id_pago}/validate`, 'POST', { estado: 'CONFIRMADO' });
+  assert.equal(await estadoPedido(plain.id_pedido), 'Pagado');
+  assert.equal(
+    (await db.query('SELECT medio_preferido FROM pedido WHERE id_pedido=$1', [plain.id_pedido]))
+      .rows[0].medio_preferido,
+    'TRANSFERENCIA',
+  );
+
+  const order = await newOrder('TRANSFERENCIA');
+  const link = await call(`/payments/${order.id_pedido}/webpay`, 'POST', {});
+  await call(
+    `/payments/${link.id_pago}/validate`,
+    'POST',
+    { estado: 'CONFIRMADO' },
+    'administrativo',
+    409,
+  );
+  const saldo = Number(order.cantidad) * Number(order.precio_unitario) + Number(order.recargo ?? 0);
+  const pago = await call('/payments', 'POST', {
+    id_pedido: order.id_pedido,
+    medio: 'TRANSFERENCIA',
+    monto: saldo,
+    comprobante: 'TRF-2801',
+    fecha: '2026-12-09',
+    evento: randomUUID(),
+  });
+  await call(`/payments/${pago.id_pago}/validate`, 'POST', { estado: 'CONFIRMADO' });
+  assert.equal(await estadoPedido(order.id_pedido), 'Pagado');
+  const rows = await pagosDe(order.id_pedido);
+  assert.equal(rows.find((row) => row.enlace_token).codigo_estado, 'PENDIENTE');
+  assert.equal(
+    rows.find((row) => row.numero_comprobante === 'TRF-2801').codigo_estado,
+    'CONFIRMADO',
+  );
 });
 
 test('el mismo link, después de un rechazo, inicia otro intento', async () => {
