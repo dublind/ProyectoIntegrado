@@ -69,11 +69,11 @@ const routes: RouteRecordRaw[] = [
     meta: { title: 'Iniciar sesión', publica: true }
   },
   {
-    // Sistema conectado a la API y a PostgreSQL, con inicio de sesión por perfil
+    // Vista técnica. Solo el dueño: ventas y el chofer usan el panel y la app.
     path: '/sistema',
     name: 'Sistema',
     component: () => import('../views/SprintAppView.vue'),
-    meta: { title: 'Sistema con base de datos' }
+    meta: { title: 'Sistema con base de datos', roles: ['administrador'] }
   },
   {
     path: '/admin',

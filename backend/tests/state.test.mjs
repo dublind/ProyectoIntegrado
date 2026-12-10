@@ -63,8 +63,8 @@ test('El estado conserva la privacidad por perfil y el chofer solo consulta su r
   assert.ok(administrative.state.pedidos.every((order) => order.observacion_autorizacion));
 
   const administrator = await measuredState({ username: 'ignacio', rol: 'administrador' });
-  assert.ok(administrator.state.clientes.every((client) => !('nota_no_retornados' in client)));
-  assert.ok(administrator.state.pedidos.every((order) => !('observacion_autorizacion' in order)));
+  assert.ok(administrator.state.clientes.every((client) => client.nota_no_retornados));
+  assert.ok(administrator.state.pedidos.every((order) => order.observacion_autorizacion));
 
   const driver = await measuredState({ username: 'chofer', rol: 'chofer' });
   for (const field of [
