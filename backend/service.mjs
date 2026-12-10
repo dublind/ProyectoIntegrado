@@ -13,6 +13,7 @@ import { handleProducts } from './services/products.mjs';
 import { handleNotifications } from './services/notifications.mjs';
 import { handleRequests } from './services/whatsapp.mjs';
 import { handleExport } from './services/exports.mjs';
+import { handleChoferes } from './services/choferes.mjs';
 
 // Mantener los exports que utiliza el servidor y cualquier consumidor local.
 export { ApiError, fail, permit } from './shared/errors.mjs';
@@ -49,6 +50,10 @@ export async function execute(db, user, method, url, body, context = {}) {
   }
   if (resource === 'stops' && action !== 'deliver') {
     throw new ApiError(404, 'Ruta no encontrada');
+  }
+  // El username del chofer no es numérico: /choferes, /choferes/:username y /choferes/:username/accion
+  if (resource === 'choferes') {
+    return handleChoferes(db, user, method, parts[2] ?? '', parts[3] ?? '', body);
   }
   const handler = Object.hasOwn(handlers, resource) ? handlers[resource] : undefined;
   if (!handler) {

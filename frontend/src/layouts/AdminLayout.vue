@@ -14,13 +14,18 @@
         <span class="nav-section">Operación</span>
         <RouterLink v-for="item in navItems" :key="item.to" :to="item.to" class="side-link">
           <component :is="item.icon" :size="18" class="side-icon" />
-          <span class="side-label">{{ item.label }}</span>
+          <span class="side-label label-desk">{{ item.label }}</span>
+          <span class="side-label label-movil">{{ item.corto }}</span>
           <span v-if="item.badge && item.badge.value > 0" :class="['side-badge', item.badgeClass]">
             {{ item.badge.value }}
           </span>
         </RouterLink>
 
         <span v-if="session.user?.rol === 'administrador'" class="nav-section">Terreno</span>
+        <RouterLink v-if="session.user?.rol === 'administrador'" to="/equipo" class="side-link">
+          <Users :size="18" class="side-icon" />
+          <span class="side-label">Equipo</span>
+        </RouterLink>
         <RouterLink v-if="session.user?.rol === 'administrador'" to="/chofer" class="side-link side-link-driver">
           <Smartphone :size="18" class="side-icon" />
           <span class="side-label label-long">App del chofer</span>
@@ -118,7 +123,7 @@ import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { cerrarSesion, ETIQUETA_ROL, session } from '../store/useSession';
 import logoMarca from '../assets/aguamantra-marca.jpg';
-import { Bell, LogOut, ClipboardList, LayoutDashboard, MapPinned, Smartphone, Truck, Warehouse } from 'lucide-vue-next';
+import { Bell, LogOut, ClipboardList, LayoutDashboard, MapPinned, Smartphone, Truck, Users, Warehouse } from 'lucide-vue-next';
 import FlujoDelDia from '../components/FlujoDelDia.vue';
 import { appStore } from '../store/useAppStore';
 import { notificar } from '../store/useToast';
@@ -150,11 +155,11 @@ const alertasInventario = computed(() => appStore.registrosPendientes.value.leng
 const paradasPendientes = computed(() => appStore.paradasDeHoy.value.filter(p => p.estado === 'en_despacho' || p.estado === 'programado').length);
 
 const navItems = [
-  { to: '/indicadores', label: 'Indicadores', icon: LayoutDashboard },
-  { to: '/pedidos', label: 'Pedidos', icon: ClipboardList, badge: pedidosPorCobrar, badgeClass: 'badge-warn' },
-  { to: '/despacho', label: 'Planificación', icon: Truck, badge: pedidosPorDespachar, badgeClass: '' },
-  { to: '/inventario', label: 'Inventario', icon: Warehouse, badge: alertasInventario, badgeClass: 'badge-warn' },
-  { to: '/seguimiento', label: 'Seguimiento', icon: MapPinned }
+  { to: '/indicadores', label: 'Indicadores', corto: 'Inicio', icon: LayoutDashboard },
+  { to: '/pedidos', label: 'Pedidos', corto: 'Pedidos', icon: ClipboardList, badge: pedidosPorCobrar, badgeClass: 'badge-warn' },
+  { to: '/despacho', label: 'Planificación', corto: 'Plan', icon: Truck, badge: pedidosPorDespachar, badgeClass: '' },
+  { to: '/inventario', label: 'Inventario', corto: 'Stock', icon: Warehouse, badge: alertasInventario, badgeClass: 'badge-warn' },
+  { to: '/seguimiento', label: 'Seguimiento', corto: 'Mapa', icon: MapPinned }
 ];
 
 // Usuario con sesión iniciada en el backend
@@ -302,7 +307,8 @@ async function salir() {
   flex: 1;
 }
 
-.label-short {
+.label-short,
+.label-movil {
   display: none;
 }
 
@@ -647,7 +653,15 @@ async function salir() {
    ========================================================================== */
 @media (max-width: 900px) {
   .admin-shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    overflow-x: hidden;
+  }
+
+  .main-column,
+  .workspace,
+  .flujo-bar {
+    min-width: 0;
+    max-width: 100%;
   }
 
   .sidebar {
@@ -672,18 +686,24 @@ async function salir() {
   }
 
   .side-nav {
-    flex-direction: row;
-    justify-content: space-around;
-    gap: 2px;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 0;
+    width: 100%;
+    min-width: 0;
   }
 
   .side-link {
     position: relative;
     flex-direction: column;
     gap: 3px;
-    padding: 7px 4px;
-    flex: 1;
-    font-size: 0.66rem;
+    padding: 6px 2px;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 52px;
+    justify-content: center;
+    font-size: 0.62rem;
     text-align: center;
   }
 
@@ -692,8 +712,27 @@ async function salir() {
     transform: none;
   }
 
+  .label-desk {
+    display: none;
+  }
+
+  .label-movil {
+    display: block;
+  }
+
   .side-label {
     white-space: nowrap;
+    line-height: 1.1;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .sidebar {
+    overflow: hidden;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
   }
 
   .label-long {
@@ -715,6 +754,13 @@ async function salir() {
 
   .topbar {
     padding: 14px 16px;
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .topbar-title {
+    flex: 1 1 auto;
+    min-width: 0;
   }
 
   .topbar-title h1 {

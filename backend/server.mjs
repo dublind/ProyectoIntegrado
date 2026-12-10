@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDatabase, root } from './db.mjs';
 import { execute, ApiError, fail } from './service.mjs';
+import { constraintMessage } from './shared/errors.mjs';
 import { dispatchNotifications } from './services/notifications.mjs';
 import { receiveMessages, verifySignature, verifySubscription } from './services/whatsapp.mjs';
 // options.sender reemplaza el canal de WhatsApp (pruebas); sin él se usan las variables de entorno
@@ -164,6 +165,16 @@ export function createServer(db, options = {}) {
         ?.slice(11);
       const session = sessions.get(token);
       fail(!session || session.expires < Date.now(), 'Inicia sesión para continuar', 401);
+      // Un chofer desactivado deja de entrar en el acto, aunque la cookie siga vigente
+      const vigente = (
+        await db.query('SELECT activo FROM usuario_local WHERE username=$1', [
+          session.user.username,
+        ])
+      ).rows[0];
+      if (!vigente || vigente.activo !== true) {
+        sessions.delete(token);
+        fail(true, 'Inicia sesión para continuar', 401);
+      }
       if (url.pathname === '/api/auth/me') return send(200, session.user);
       if (url.pathname === '/api/auth/logout') {
         fail(method !== 'POST', 'Método no permitido', 405);
@@ -212,8 +223,7 @@ export function createServer(db, options = {}) {
     } catch (error) {
       if (error instanceof ApiError)
         return send(error.status, { error: error.message, ...(error.payload ?? {}) });
-      if (error.code?.startsWith('23'))
-        return send(409, { error: 'Los datos no cumplen las restricciones del modelo' });
+      if (error.code?.startsWith('23')) return send(409, { error: constraintMessage(error) });
       console.error('Error interno:', error.message);
       send(500, { error: 'No se pudo completar la operación' });
     }

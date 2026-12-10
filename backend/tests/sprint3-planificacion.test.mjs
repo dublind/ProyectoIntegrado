@@ -446,7 +446,10 @@ test('El canal en vivo avisa al chofer cuando la oficina cambia algo, sin expone
   await sinSesion.body?.cancel();
 
   const controller = new AbortController();
-  const res = await fetch(base + '/events', { headers: { Cookie: cookies.chofer }, signal: controller.signal });
+  const res = await fetch(base + '/events', {
+    headers: { Cookie: cookies.chofer },
+    signal: controller.signal,
+  });
   assert.equal(res.status, 200);
   assert.match(res.headers.get('content-type'), /text\/event-stream/);
   const reader = res.body.getReader();
@@ -476,11 +479,19 @@ test('Reabrir una ruta cerrada: se agregan pedidos, sale de nuevo y el segundo c
   const absent = await newOrder(2);
   await pay(first.p);
   await pay(absent.p);
-  const { turno } = await call(`/orders/${first.p.id_pedido}/plan`, 'POST', { vehiculo_id: v.id, fecha });
+  const { turno } = await call(`/orders/${first.p.id_pedido}/plan`, 'POST', {
+    vehiculo_id: v.id,
+    fecha,
+  });
   await call(`/orders/${absent.p.id_pedido}/plan`, 'POST', { vehiculo_id: v.id, fecha });
   await call(`/turns/${turno}/start`, 'POST', {}, 'chofer');
   const s1 = await stopOf(first.p.id_pedido);
-  await call(`/stops/${s1.id}/deliver`, 'POST', { entregados: 3, vacios: 3, evento: randomUUID() }, 'chofer');
+  await call(
+    `/stops/${s1.id}/deliver`,
+    'POST',
+    { entregados: 3, vacios: 3, evento: randomUUID() },
+    'chofer',
+  );
   const s2 = await stopOf(absent.p.id_pedido);
   await call(`/stops/${s2.id}/deliver`, 'POST', { ausente: true, evento: randomUUID() }, 'chofer');
   await call(`/turns/${turno}/close`, 'POST', {}, 'chofer');
@@ -488,7 +499,13 @@ test('Reabrir una ruta cerrada: se agregan pedidos, sale de nuevo y el segundo c
   // Cerrada: no admite pedidos; el chofer no puede reabrirla
   const late = await newOrder(4);
   await pay(late.p);
-  await call(`/orders/${late.p.id_pedido}/plan`, 'POST', { vehiculo_id: v.id, fecha }, 'administrativo', 409);
+  await call(
+    `/orders/${late.p.id_pedido}/plan`,
+    'POST',
+    { vehiculo_id: v.id, fecha },
+    'administrativo',
+    409,
+  );
   await call(`/turns/${turno}/reopen`, 'POST', {}, 'chofer', 403);
   await call(`/turns/${turno}/reopen`, 'POST', {}, 'administrativo');
   await call(`/turns/${turno}/reopen`, 'POST', {}, 'administrativo', 409);
@@ -499,9 +516,17 @@ test('Reabrir una ruta cerrada: se agregan pedidos, sale de nuevo y el segundo c
   const fullBefore = (await stateOf()).stock.llenosBodega;
   await call(`/turns/${turno}/start`, 'POST', {}, 'chofer');
   assert.equal((await stateOf()).stock.llenosBodega, fullBefore - 6, 'carga solo lo nuevo');
-  for (const [order, n] of [[late, 4], [absent, 2]]) {
+  for (const [order, n] of [
+    [late, 4],
+    [absent, 2],
+  ]) {
     const stop = await stopOf(order.p.id_pedido);
-    await call(`/stops/${stop.id}/deliver`, 'POST', { entregados: n, vacios: n, evento: randomUUID() }, 'chofer');
+    await call(
+      `/stops/${stop.id}/deliver`,
+      'POST',
+      { entregados: n, vacios: n, evento: randomUUID() },
+      'chofer',
+    );
   }
   const closed = await call(`/turns/${turno}/close`, 'POST', {}, 'chofer');
   assert.equal(closed.vacios, 6, 'el segundo cierre descarga los vacíos de la segunda salida');
@@ -509,4 +534,36 @@ test('Reabrir una ruta cerrada: se agregan pedidos, sale de nuevo y el segundo c
   assert.equal(state.turnos.find((t) => t.id === turno).estado, 'finalizado');
   assert.equal(state.stock.transitoLlenos, 0);
   assert.equal(state.inconsistencias.length, baseline);
+});
+
+test('Cerrar la ruta explica el motivo en español y no se cierra a medias', async () => {
+  const fecha = await nextDay();
+  const v = await vehicle(20);
+  const order = await newOrder(1);
+  await pay(order.p);
+  const { turno } = await call(`/orders/${order.p.id_pedido}/plan`, 'POST', {
+    vehiculo_id: v.id,
+    fecha,
+  });
+
+  const early = await call(`/turns/${turno}/close`, 'POST', {}, 'chofer', 409);
+  assert.match(early.error, /bodega/);
+  assert.match(early.error, /confirmar la carga/);
+
+  await call(`/turns/${turno}/start`, 'POST', {}, 'chofer');
+  const blocked = await call(`/turns/${turno}/close`, 'POST', {}, 'chofer', 409);
+  assert.ok(blocked.error.includes(order.c.nombre), blocked.error);
+  assert.match(blocked.error, /app del chofer/);
+  assert.equal((await stateOf()).turnos.find((t) => t.id === turno).estado, 'en_ruta');
+
+  const stop = await stopOf(order.p.id_pedido);
+  await call(
+    `/stops/${stop.id}/deliver`,
+    'POST',
+    { entregados: 1, vacios: 1, evento: randomUUID() },
+    'chofer',
+  );
+  await call(`/turns/${turno}/close`, 'POST', {}, 'chofer');
+  const again = await call(`/turns/${turno}/close`, 'POST', {}, 'chofer', 409);
+  assert.match(again.error, /ya está cerrada/);
 });

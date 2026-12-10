@@ -177,7 +177,7 @@
             <div><strong>{{ resumenRetorno.llenos }}</strong><span>llenos de vuelta</span></div>
             <div><strong>{{ rotosTurno }}</strong><span>rotos informados</span></div>
           </div>
-          <button @click="confirmarCierre = true" class="btn btn-success btn-xl">
+          <button @click="pedirCierre" class="btn btn-success btn-xl">
             <Warehouse :size="18" /> Llegué a bodega · cerrar ruta
           </button>
         </section>
@@ -225,6 +225,7 @@
               <div><strong>{{ resumenRetorno.llenos }}</strong><span>llenos</span></div>
               <div><strong>{{ rotosTurno }}</strong><span>rotos</span></div>
             </div>
+            <p v-if="errorCierre" class="note note-warn" role="alert">{{ errorCierre }}</p>
             <div class="sheet-actions">
               <button @click="confirmarCierre = false" class="btn btn-secondary">Volver</button>
               <button @click="cerrarRuta" class="btn btn-primary" :disabled="enviando">Confirmar descarga</button>
@@ -532,20 +533,27 @@ function cerrarParada(p: Pedido) {
 }
 
 const confirmarCierre = ref(false);
+const errorCierre = ref('');
+
+function pedirCierre() {
+  errorCierre.value = '';
+  confirmarCierre.value = true;
+}
 
 async function cerrarRuta() {
   const t = turno.value;
-  if (!t) return;
-  confirmarCierre.value = false;
-  if (enviando.value) return;
+  if (!t || enviando.value) return;
   enviando.value = true;
+  errorCierre.value = '';
   try {
     const r = await appStore.liquidarRetornoFurgonCentral(t.id);
+    confirmarCierre.value = false;
     notificar(r.pendiente
       ? enviado('Cierre de ruta guardado.')
       : `Ruta cerrada: ${r.vaciosRecolectados} vacíos y ${r.llenosNoEntregados} llenos descargados.`, 'exito', 4000);
   } catch (err) {
-    notificar((err as Error).message, 'error', 6000);
+    errorCierre.value = (err as Error).message;
+    notificar(errorCierre.value, 'error', 8000);
   } finally {
     enviando.value = false;
   }

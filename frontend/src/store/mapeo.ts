@@ -128,6 +128,10 @@ function textoActividad(a: Row, pedidos: Map<number, Row>): { texto: string; tip
     case 'Guardar vehículo': return { texto: d.nuevo ? `Nuevo furgón ${d.patente ?? ''} con capacidad de ${num(d.capacidad)} cupos.` : `Capacidad diaria actualizada: ${num(d.capacidad)} cupos.`, tipo: 'info' };
     case 'Actualizar formato': return { texto: `Formato actualizado: precio ${num(d.precio).toLocaleString('es-CL')} y ${String(num(d.cupos)).replace('.', ',')} cupo(s) por bidón.`, tipo: 'info' };
     case 'Autorizar pedido': return { texto: `${pedido(a.entidad)} autorizado ${d.decision === 'SIN_RETORNO' ? 'sin retorno' : 'con retorno'}.`, tipo: 'info' };
+    case 'Crear chofer': return { texto: `Nuevo chofer ${d.nombre ?? a.entidad}.`, tipo: 'info' };
+    case 'Editar chofer': return { texto: `Datos del chofer ${d.nombre ?? a.entidad} actualizados.`, tipo: 'info' };
+    case 'Desactivar chofer': return { texto: `Chofer ${a.entidad} desactivado.`, tipo: 'alerta' };
+    case 'Activar chofer': return { texto: `Chofer ${a.entidad} puede volver a iniciar sesión.`, tipo: 'exito' };
     default: return null; // registros técnicos (revisión de plazos, guardar cliente o dirección...)
   }
 }

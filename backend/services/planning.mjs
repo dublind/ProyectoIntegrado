@@ -205,6 +205,16 @@ export async function planOrder(db, user, id, body) {
     await resetRoute(db, current.turno_id);
     await dropEmptyTurn(db, current.turno_id);
   }
+  // Cada pedido tiene una sola parada por ruta. Si la visita ya quedó registrada, decirlo
+  // antes de chocar con la clave única (eso devolvía un 409 genérico).
+  const taken = (
+    await rows(db, 'SELECT estado FROM parada WHERE turno_id=$1 AND pedido_id=$2', [turn.id, id])
+  )[0];
+  fail(
+    taken && taken.estado !== 'reprogramada',
+    `${code} ya está en esa ruta${taken?.estado === 'entregada' || taken?.estado === 'parcial' ? ' y la visita ya se registró' : ''}. Recarga el calendario antes de volver a planificarlo.`,
+    409,
+  );
   // En una ruta reabierta el pedido puede volver a la misma ruta (p. ej. un ausente reprogramado):
   // se reutiliza su parada anterior, porque cada pedido tiene una sola parada por ruta
   const reused = await rows(

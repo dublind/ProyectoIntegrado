@@ -30,11 +30,13 @@
             Ruta del {{ f.turno.fecha.slice(8, 10) }}-{{ f.turno.fecha.slice(5, 7) }} sin cerrar.
             <template v-if="f.esperaHoy">Lo de hoy ({{ f.esperaHoy.paradas }} paradas · {{ formatCupos(f.esperaHoy.planificado) }} cupos) aparecerá en la app del chofer al cerrarla.</template>
           </p>
+          <p v-if="f.bloqueoCierre" class="fleet-aviso">{{ f.bloqueoCierre }}</p>
           <div class="fleet-foot">
             <span class="text-sm">{{ f.porVisitar }} de {{ f.paradas }} paradas por visitar</span>
             <div class="toolbar-actions">
               <RouterLink to="/seguimiento" class="btn btn-secondary btn-sm"><MapPinned :size="14" /> Mapa</RouterLink>
-              <button @click="liquidar(f.turno.id)" class="btn btn-success btn-sm">Cerrar ruta</button>
+              <button @click="liquidar(f.turno.id)" class="btn btn-success btn-sm" :disabled="!!f.bloqueoCierre"
+                :title="f.bloqueoCierre || 'Descargar el furgón en bodega central'">Cerrar ruta</button>
             </div>
           </div>
         </template>
@@ -521,9 +523,29 @@ const furgonesHoy = computed(() => vehiculos.value.map(vehiculo => {
     planificado: turno ? appStore.cargaPlanificada(turno) : 0,
     pedidos,
     paradas: pedidos.length,
-    porVisitar: pedidos.filter(p => p.estado === 'en_despacho').length
+    porVisitar: pedidos.filter(p => p.estado === 'en_despacho').length,
+    bloqueoCierre: motivoCierre(pedidos)
   };
 }));
+
+// El cierre en el servidor responde 409 si quedan paradas en ruta o roturas sin clasificar.
+// Se muestra el motivo y se desactiva el botón para no reintentar a ciegas.
+function motivoCierre(pedidos: Pedido[]) {
+  const motivos: string[] = [];
+  const porVisitar = pedidos.filter(p => p.estado === 'en_despacho');
+  if (porVisitar.length) {
+    const nombres = porVisitar.map(p => p.clienteNombre).filter(Boolean);
+    const lista = nombres.slice(0, 3).join(', ');
+    const resto = nombres.length > 3 ? ` y ${nombres.length - 3} más` : '';
+    motivos.push(`Quedan ${porVisitar.length} parada(s) por resolver${lista ? ` (${lista}${resto})` : ''}. El chofer debe cerrarlas antes de descargar el furgón.`);
+  }
+  const ids = new Set(pedidos.map(p => p.id));
+  const roturas = appStore.state.roturasBodega.filter(r => r.estado === 'por_clasificar' && ids.has(r.pedidoId));
+  if (roturas.length) {
+    motivos.push(`Hay ${roturas.length} reporte(s) de rotura sin clasificar. Clasifícalos en «Roturas por clasificar» antes de cerrar la ruta.`);
+  }
+  return motivos.join(' ');
+}
 
 function estadoTexto(estado?: TurnoDespacho['estado']) {
   return estado ? { preparacion: 'En bodega', en_ruta: 'En ruta', finalizado: 'Ruta cerrada' }[estado] : 'Libre hoy';
@@ -813,6 +835,11 @@ async function liquidar(turnoId: string) {
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+.fleet-foot .btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .toolbar-actions {

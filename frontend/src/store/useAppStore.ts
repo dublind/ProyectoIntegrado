@@ -19,6 +19,13 @@ export type { ResultadoAuditoria };
  *   envían al reconectar; cada una lleva un identificador de evento, así que no se duplican.
  */
 
+export interface ChoferCuenta {
+  username: string;
+  nombre: string;
+  rol: 'chofer';
+  activo: boolean;
+}
+
 export interface CargaFurgon {
   total: number; // envases a bordo
   llenos: number; // llenos aún por entregar
@@ -520,6 +527,7 @@ class AppStore {
     const preferido = pedido ? this.pedidoMismoDestino(pedido, hoy)?.turno.vehiculoId : undefined;
     const vehiculos = this.state.vehiculos.filter(v => v.activo)
       .sort((a, b) => Number(b.id === preferido) - Number(a.id === preferido));
+    if (!vehiculos.length) throw new Error('No hay furgones activos para planificar hoy.');
     const errores: string[] = [];
     for (const v of vehiculos) {
       try {
@@ -531,7 +539,8 @@ class AppStore {
         errores.push(err.message);
       }
     }
-    throw new Error(`Ningún furgón tiene cupo hoy. ${errores.join(' ')}`);
+    // El servidor ya explica el motivo (cupo, ruta cerrada, mismo domicilio, autorización).
+    throw new Error(errores.filter(Boolean).join(' ') || 'No se pudo planificar el pedido para hoy.');
   }
 
   // Capacidad diaria del furgón (N_max); el servidor impide dejarla bajo lo planificado
@@ -587,6 +596,31 @@ class AppStore {
   // Exclusivo administrador: precio de venta, cupos en el furgón y si el formato está a la venta
   actualizarFormato(productoId: string, cambios: { precio?: number; cupos?: number; activo?: boolean }) {
     return this.enviar(`/products/${productoId}`, cambios, 'PATCH');
+  }
+
+  // Choferes de la flota, activos e inactivos. El servidor solo se lo entrega al dueño.
+  listarChoferes() {
+    return api<ChoferCuenta[]>('/choferes');
+  }
+
+  crearChofer(datos: { username: string; nombre: string; password: string }) {
+    return this.enviar<ChoferCuenta>('/choferes', {
+      username: datos.username.trim().toLowerCase(),
+      nombre: datos.nombre.trim(),
+      password: datos.password
+    });
+  }
+
+  editarChofer(username: string, cambios: { nombre?: string; password?: string }) {
+    return this.enviar<ChoferCuenta>(`/choferes/${encodeURIComponent(username)}`, cambios, 'PATCH');
+  }
+
+  desactivarChofer(username: string) {
+    return this.enviar<ChoferCuenta>(`/choferes/${encodeURIComponent(username)}/desactivar`);
+  }
+
+  activarChofer(username: string) {
+    return this.enviar<ChoferCuenta>(`/choferes/${encodeURIComponent(username)}/activar`);
   }
 
   // Exclusivo administrador: baja de envase no retornado tras 60 días (queda marca en ficha)
