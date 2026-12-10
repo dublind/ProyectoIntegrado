@@ -425,3 +425,74 @@ test('el mismo link, después de un rechazo, inicia otro intento', async () => {
   assert.equal(rows[1].codigo_estado, 'PENDIENTE');
   assert.equal(rows[1].enlace_token, link.enlace.split('/').pop());
 });
+
+test('el link sigue vigente horas después; solo caduca el intento de Transbank', async () => {
+  webpay.mode = 'ok';
+  const order = await newOrder();
+  const link = await call(`/payments/${order.id_pedido}/webpay`, 'POST', {});
+  await db.query("UPDATE pago SET fecha_registro = now() - interval '8 hours' WHERE id_pago=$1", [
+    link.id_pago,
+  ]);
+  const creates = webpay.calls.create.length;
+  const first = await openLink(link.enlace);
+  assert.equal(first.status, 200);
+  assert.match(first.html, /Continuar a Webpay/);
+  assert.equal(webpay.calls.create.length, creates + 1);
+  await db.query(
+    "UPDATE pago SET webpay_creado = now() - interval '8 hours' WHERE enlace_token=$1",
+    [link.enlace.split('/').pop()],
+  );
+  const again = await openLink(link.enlace);
+  assert.equal(again.status, 200);
+  assert.match(again.html, /Continuar a Webpay/);
+  assert.equal(webpay.calls.create.length, creates + 2);
+  assert.notEqual(hiddenToken(again.html), hiddenToken(first.html));
+  const rows = await pagosDe(order.id_pedido);
+  assert.equal(rows.at(-1).enlace_token, link.enlace.split('/').pop());
+  assert.equal(await estadoPedido(order.id_pedido), 'Pendiente');
+});
+
+test('una transferencia con fecha y comprobante deja el pedido pagado; el dueño también puede registrarla', async () => {
+  const order = await newOrder('WEBPAY');
+  const due = Number(order.cantidad) * Number(order.precio_unitario) + Number(order.recargo ?? 0);
+  await call(
+    '/payments',
+    'POST',
+    {
+      id_pedido: order.id_pedido,
+      medio: 'TRANSFERENCIA',
+      monto: due,
+      comprobante: 'TRF-1002',
+      fecha: '2099-01-01',
+      evento: randomUUID(),
+    },
+    'ignacio',
+    400,
+  );
+  const pago = await call(
+    '/payments',
+    'POST',
+    {
+      id_pedido: order.id_pedido,
+      medio: 'TRANSFERENCIA',
+      monto: due,
+      comprobante: 'TRF-1002',
+      fecha: '2026-12-09',
+      evento: randomUUID(),
+    },
+    'ignacio',
+  );
+  await call(`/payments/${pago.id_pago}/validate`, 'POST', { estado: 'CONFIRMADO' }, 'ignacio');
+  assert.equal(await estadoPedido(order.id_pedido), 'Pagado');
+  const row = (
+    await db.query(
+      `SELECT codigo_estado, numero_comprobante,
+              to_char(fecha_registro AT TIME ZONE 'America/Santiago', 'YYYY-MM-DD') AS dia
+       FROM pago WHERE id_pago=$1`,
+      [pago.id_pago],
+    )
+  ).rows[0];
+  assert.equal(row.codigo_estado, 'CONFIRMADO');
+  assert.equal(row.numero_comprobante, 'TRF-1002');
+  assert.equal(row.dia, '2026-12-09');
+});

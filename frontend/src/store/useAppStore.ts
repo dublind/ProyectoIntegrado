@@ -483,14 +483,31 @@ class AppStore {
     return creados.map(id => this.state.pedidos.find(p => p.id === String(id)) ?? ({ codigo: `PED-${id}` } as Pedido));
   }
 
-  // Registra el pago por el saldo pendiente y lo confirma (libera el pedido a planificación)
-  private async pagar(pedidoId: string, medio: 'WEBPAY' | 'TRANSFERENCIA', comprobante?: string) {
+  saldoPendiente(pedidoId: string) {
     const fila = (this.datosApi.pedidos ?? []).find((o: Row) => String(o.id_pedido) === pedidoId);
-    if (!fila) throw new Error('Pedido no encontrado');
-    const pedido = this.state.pedidos.find(p => p.id === pedidoId)!;
-    const saldo = pedido.total - Number(fila.pagado ?? 0);
-    if (saldo <= 0) return;
-    const pago = await api('/payments', 'POST', { id_pedido: idNum(pedidoId), medio, monto: saldo, comprobante, evento: event() });
+    const pedido = this.state.pedidos.find(p => p.id === pedidoId);
+    if (!fila || !pedido) return 0;
+    return Math.max(0, pedido.total - Number(fila.pagado ?? 0));
+  }
+
+  // Transferencia ya recibida: queda confirmada en el sistema. Un link Webpay no se confirma por aquí.
+  async registrarTransferencia(pedidoId: string, datos: { monto: number; fecha: string; referencia?: string; nota?: string }) {
+    const saldo = this.saldoPendiente(pedidoId);
+    if (!Number.isInteger(datos.monto) || datos.monto < 1 || datos.monto > saldo) {
+      throw new Error('El monto debe ser el saldo o una parte, en pesos enteros.');
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(datos.fecha)) throw new Error('Fecha inválida');
+    const referencia = (datos.referencia ?? '').trim();
+    const nota = (datos.nota ?? '').trim();
+    const comprobante = [referencia || `Transferencia ${datos.fecha}`, nota].filter(Boolean).join(' · ').slice(0, 100);
+    const pago = await api('/payments', 'POST', {
+      id_pedido: idNum(pedidoId),
+      medio: 'TRANSFERENCIA',
+      monto: datos.monto,
+      comprobante,
+      fecha: datos.fecha,
+      evento: event(),
+    });
     await this.enviar(`/payments/${pago.id_pago}/validate`, { estado: 'CONFIRMADO' });
   }
 
@@ -507,7 +524,12 @@ class AppStore {
 
   // Todas las transferencias se abonan a la cuenta activa de la empresa
   validarTransferenciaManual(pedidoId: string, archivoComprobante = 'comprobante_transferencia.jpg') {
-    return this.pagar(pedidoId, 'TRANSFERENCIA', archivoComprobante);
+    const fecha = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date());
+    return this.registrarTransferencia(pedidoId, {
+      monto: this.saldoPendiente(pedidoId),
+      fecha,
+      referencia: archivoComprobante,
+    });
   }
 
   // Cliente con envases no retornados: el administrativo autoriza con o sin retorno (no suma stock)

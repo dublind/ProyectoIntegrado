@@ -11,7 +11,9 @@ import { audit, changeState } from '../shared/audit.mjs';
 import { amountDue, enqueueOrder, getOrder, isPaid } from './orders.mjs';
 import { notifyPaymentApproved } from './notifications.mjs';
 
-// El token que entrega Transbank al crear la transacción caduca a los 5 minutos.
+// El link /pago/:token no caduca: sigue vigente hasta que el pedido se paga o se cancela.
+// Estos 5 minutos son solo la vida de un intento en el formulario de Transbank.
+// Reabrirlo después inicia otro intento y conserva la misma URL.
 const TOKEN_TTL_MS = 5 * 60 * 1000;
 const WEBPAY_ACTOR = { username: 'webpay' };
 const INTEGRATION_HOST = 'webpay3gint.transbank.cl';

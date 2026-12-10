@@ -49,7 +49,7 @@ Pendiente (PBI 105): `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VER
 
 ## Webpay Plus (integración)
 
-El panel genera un link (`Link de pago` en Pedidos). El cliente abre `/pago/…`, el servidor crea la transacción en el ambiente de integración y lo redirige a Webpay. Al volver, el servidor hace el commit y deja el pago `CONFIRMADO` y el pedido `Pagado`, o `RECHAZADO` si Transbank rechaza, el cliente anula o se agota el tiempo. Un commit repetido no libera el pedido dos veces. El token de Transbank dura 5 minutos; reabrir el link inicia otro intento. Anular o agotar el tiempo deja el pedido pendiente de pago.
+En Pedidos, «Cobrar» abre «Link de Webpay» o «Registrar transferencia». El link (`/pago/…`) no caduca: el cliente puede pagarlo horas después por WhatsApp. Al abrirlo, el servidor crea un intento en el ambiente de integración. Ese intento dura 5 minutos; si se acaba, reabrir el mismo link inicia otro. Al volver, el servidor hace el commit y deja el pago `CONFIRMADO` y el pedido `Pagado`, o `RECHAZADO` si Transbank rechaza, el cliente anula o se agota el tiempo. Un commit repetido no libera el pedido dos veces. Un link Webpay no se confirma a mano. La transferencia sí: queda registrada y, si cubre el saldo, el pedido se muestra pagado por transferencia.
 
 Variables a agregar en Railway, servicio `web`, con estos valores (son las credenciales públicas de integración documentadas por Transbank, no las de producción):
 
@@ -81,8 +81,8 @@ Para probar anulación, usar «Anular» en el formulario de Webpay. El formulari
 
 ### Cómo probarlo
 
-1. Entrar como `administrativo`, crear un pedido con medio Webpay y pulsar «Link de pago».
-2. Abrir el link (o «Abrir pago»). La página redirige a `https://webpay3gint.transbank.cl`.
+1. Entrar como `administrativo` o como dueño, crear un pedido y pulsar «Cobrar» → «Link de Webpay». «Copiar link» o «Enviar por WhatsApp» comparten esa URL.
+2. Abrir el link (aunque sea horas después). La página redirige a `https://webpay3gint.transbank.cl`.
 3. Pagar con la VISA de prueba. Al volver, el comprobante dice que el pedido será entregado mañana y en Pedidos el estado queda pagado.
 4. Repetir con la Mastercard para ver el rechazo, y con «Anular» para ver que el pedido sigue pendiente. El mismo link sirve para reintentar.
 
