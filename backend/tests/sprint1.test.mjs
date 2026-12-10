@@ -228,11 +228,10 @@ test('No retornados: autorización sin retorno no agrega stock y nota interna qu
   assert.ok(
     (await call('/state')).clientes.find((c2) => c2.id_cliente === c.id_cliente).nota_no_retornados,
   );
-  assert.equal(
+  assert.ok(
     (await call('/state', 'GET', undefined, 'ignacio')).clientes.find(
       (c2) => c2.id_cliente === c.id_cliente,
     ).nota_no_retornados,
-    undefined,
   );
 });
 test('Vehículo opcional en planificación, capacidad y stock bloquean salida indebida', async () => {

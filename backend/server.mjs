@@ -172,7 +172,7 @@ export function createServer(db, options = {}) {
         ?.slice(11);
       const session = sessions.get(token);
       fail(!session || session.expires < Date.now(), 'Inicia sesión para continuar', 401);
-      // Un chofer desactivado deja de entrar en el acto, aunque la cookie siga vigente
+      // Cualquier usuario desactivado (chofer, ventas o dueño) pierde la sesión en la siguiente llamada.
       const vigente = (
         await db.query('SELECT activo FROM usuario_local WHERE username=$1', [
           session.user.username,
@@ -180,6 +180,7 @@ export function createServer(db, options = {}) {
       ).rows[0];
       if (!vigente || vigente.activo !== true) {
         sessions.delete(token);
+        for (const listener of listeners) if (listener.token === token) listener.res.end();
         fail(true, 'Inicia sesión para continuar', 401);
       }
       if (url.pathname === '/api/auth/me') return send(200, session.user);
