@@ -34,16 +34,21 @@ export function poolConfig(connectionString, env = process.env) {
 
 // Un error de socket tiene que destruir el cliente. Si vuelve al pool, la siguiente
 // petición (o el aviso del minuto) hereda la conexión muerta.
+// La marca va en la función release de ESTE checkout: pg-pool reutiliza el mismo
+// objeto cliente y le asigna otro release(). Marcar el objeto dejaba el segundo
+// uso tomado para siempre y, con max 3, el pool no se recuperaba.
 const handedBack = new WeakSet();
 
 export function releaseClient(client, error) {
-  if (!client || handedBack.has(client)) return;
-  handedBack.add(client);
+  const release = client && client.release;
+  if (typeof release !== 'function' || handedBack.has(release)) return;
+  handedBack.add(release);
   const broken = Boolean(
     (error && isTransientDbError(error)) || client._ending || client.connection?.stream?.destroyed,
   );
   try {
-    client.release(
+    release.call(
+      client,
       broken ? error || Object.assign(new Error('conexión cerrada'), { code: '08006' }) : undefined,
     );
   } catch {
@@ -72,10 +77,13 @@ export async function withTransaction(pool, fn) {
 
 // El candado de arranque tiene que vivir en la misma transacción: en el pooler
 // transaccional (puerto 6543) un pg_advisory_lock suelto cae en otro backend.
+// fn recibe ese cliente. Si volviera a pedir uno al pool, con max 3 basta que
+// dos pedidos estén en curso para que el trabajo del candado espere hasta el
+// timeout y deje todas las peticiones en 'timeout exceeded when trying to connect'.
 export function withAdvisoryLock(pool, fn) {
   return withTransaction(pool, async (client) => {
     await client.query('SELECT pg_advisory_xact_lock(424242)');
-    return fn();
+    return fn(client);
   });
 }
 
