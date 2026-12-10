@@ -54,6 +54,16 @@ describe('Estado de cada pedido según pago, turno y parada', () => {
     expect(pagado.codigo).toBe('PED-2');
   });
 
+  it('una transferencia confirmada se muestra como transferencia aunque el pedido se haya tomado por Webpay', () => {
+    const e = mapearEstado(api({
+      pedidos: [pedido(1, { medio_preferido: 'WEBPAY', pagado: '7000' })],
+      pagos: [{ id_pago: 9, id_pedido: 1, medio: 'TRANSFERENCIA', estado: 'CONFIRMADO', monto: 7000 }]
+    }), HOY);
+    const cobrado = e.pedidos.find(p => p.id === '1')!;
+    expect(cobrado.estado).toBe('pagado');
+    expect(cobrado.medioPago).toBe('transferencia');
+  });
+
   it('sigue a su parada: en bodega, en ruta, ausente y entregado', () => {
     const e = mapearEstado(api({
       pedidos: [pedido(1, { pagado: '7000' }), pedido(2, { pagado: '7000' }), pedido(3, { pagado: '7000' }), pedido(4, { pagado: '7000', entregados: 2 })],

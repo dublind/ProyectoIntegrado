@@ -4,9 +4,14 @@ import { one, rows } from '../shared/database.mjs';
 import { audit, changeState } from '../shared/audit.mjs';
 import { getOrder, enqueueOrder, amountDue, isPaid } from './orders.mjs';
 import { notifyPaymentApproved } from './notifications.mjs';
+import { createPaymentLink } from './webpay.mjs';
 
-export async function handlePayments(db, user, method, id, action, body) {
+export async function handlePayments(db, user, method, id, action, body, context = {}) {
   permit(user, 'administrador', 'administrativo');
+
+  if (method === 'POST' && action === 'webpay') {
+    return createPaymentLink(db, user, id, context);
+  }
 
   if (method === 'POST' && !id) {
     return createPayment(db, user, body);
@@ -16,6 +21,16 @@ export async function handlePayments(db, user, method, id, action, body) {
     return validatePayment(db, user, id, body);
   }
   throw new ApiError(404, 'Ruta no encontrada');
+}
+
+// Fecha opcional de una transferencia ya recibida. Vacía usa el momento del registro.
+function transferDate(value) {
+  if (value == null || String(value).trim() === '') return null;
+  const day = String(value).trim();
+  fail(!/^\d{4}-\d{2}-\d{2}$/.test(day), 'Fecha inválida');
+  const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date());
+  fail(day > hoy, 'La fecha no puede ser futura');
+  return day;
 }
 
 async function createPayment(db, user, body) {
@@ -35,14 +50,21 @@ async function createPayment(db, user, body) {
     'Monto supera el saldo pendiente',
     409,
   );
+  // El link real de Webpay no pasa por aquí: lo crea POST /payments/:id/webpay.
+  // Este registro manual sigue disponible para las pruebas y la conciliación interna.
   const reference =
     body.medio === 'TRANSFERENCIA'
       ? text(body.comprobante, 'Comprobante', 100)
       : 'SIMULACION-LOCAL-' + key;
+  const fecha = body.medio === 'TRANSFERENCIA' ? (transferDate(body.fecha) ?? '') : '';
   const payment = await one(
     db,
-    'INSERT INTO pago(id_pedido,id_medio_pago,monto,numero_comprobante,evento,cuenta_id) VALUES ($1,(SELECT id_medio_pago FROM medio_pago WHERE codigo=$2),$3,$4,$5,(SELECT id FROM cuenta_bancaria WHERE activa)) RETURNING *',
-    [currentOrder.id_pedido, body.medio, amount, reference, key],
+    `INSERT INTO pago(id_pedido,id_medio_pago,monto,numero_comprobante,evento,cuenta_id,fecha_registro)
+     VALUES ($1,(SELECT id_medio_pago FROM medio_pago WHERE codigo=$2),$3,$4,$5,(SELECT id FROM cuenta_bancaria WHERE activa),
+             CASE WHEN $6 = '' THEN now()
+                  ELSE ($6::date + time '12:00') AT TIME ZONE 'America/Santiago' END)
+     RETURNING *`,
+    [currentOrder.id_pedido, body.medio, amount, reference, key, fecha],
   );
   await audit(db, user, 'Registrar pago', payment.id_pago, { medio: body.medio, monto: amount });
   return payment;
@@ -55,6 +77,11 @@ async function validatePayment(db, user, id, body) {
     fail(payment.codigo_estado !== body.estado, 'Pago ya revisado', 409);
     return payment;
   }
+  fail(
+    body.estado === 'CONFIRMADO' && (payment.enlace_token || payment.webpay_token),
+    'Un pago con link Webpay lo confirma Transbank, no la revisión manual',
+    409,
+  );
   const motivo = body.estado === 'RECHAZADO' ? text(body.motivo, 'Motivo de rechazo', 300) : null;
   await db.query(
     'UPDATE pago SET codigo_estado=$1,id_operador_validador=(SELECT id_operador FROM operador WHERE username=$2),fecha_validacion=now(),motivo_rechazo=$3 WHERE id_pago=$4',

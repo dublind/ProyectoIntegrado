@@ -8,6 +8,12 @@ import { execute, ApiError, fail } from './service.mjs';
 import { constraintMessage } from './shared/errors.mjs';
 import { createDispatchLoop, dispatchNotifications } from './services/notifications.mjs';
 import { receiveMessages, verifySignature, verifySubscription } from './services/whatsapp.mjs';
+import {
+  completeReturn,
+  integrationClient,
+  openPaymentLink,
+  publicBaseUrl,
+} from './services/webpay.mjs';
 // options.sender reemplaza el canal de WhatsApp (pruebas); sin él se usan las variables de entorno
 export function createServer(db, options = {}) {
   const sessions = new Map(),
@@ -44,6 +50,63 @@ export function createServer(db, options = {}) {
           version: 1,
           ...(pool ? { pool } : {}),
         });
+      }
+      const webpayPage = /^\/pago\/([a-f0-9]{64})$/.exec(url.pathname);
+      const webpayReturn = url.pathname === '/api/payments/webpay/retorno';
+      if (
+        (method === 'GET' && webpayPage) ||
+        (webpayReturn && (method === 'GET' || method === 'POST'))
+      ) {
+        const sendHtml = (status, html) => {
+          res.writeHead(status, {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store',
+          });
+          res.end(html);
+        };
+        try {
+          const client = options.webpay ?? integrationClient();
+          const base = publicBaseUrl(process.env, req);
+          let outcome;
+          if (webpayPage) {
+            outcome = await openPaymentLink(db, client, webpayPage[1], { publicBase: base });
+          } else {
+            let raw = '';
+            if (method !== 'GET') {
+              for await (const chunk of req) {
+                raw += chunk;
+                fail(raw.length > 65536, 'Solicitud demasiado grande', 413);
+              }
+            }
+            const params = { ...Object.fromEntries(url.searchParams) };
+            if (raw) {
+              const type = String(req.headers['content-type'] ?? '');
+              if (type.includes('application/json')) {
+                try {
+                  Object.assign(params, JSON.parse(raw));
+                } catch {
+                  throw new ApiError(400, 'JSON inválido');
+                }
+              } else {
+                Object.assign(params, Object.fromEntries(new URLSearchParams(raw)));
+              }
+            }
+            outcome = await completeReturn(db, client, params);
+          }
+          if (outcome.changed) broadcast('payments');
+          return sendHtml(outcome.status, outcome.html);
+        } catch (error) {
+          const status = error instanceof ApiError ? error.status : 500;
+          const message =
+            error instanceof ApiError
+              ? error.message
+              : 'No se pudo completar el pago con Webpay. Intenta de nuevo en un momento.';
+          if (!(error instanceof ApiError)) console.error('Webpay:', error.message);
+          return sendHtml(
+            status,
+            `<!DOCTYPE html><html lang="es"><meta charset="utf-8"><title>Pago</title><body><main><h1>No se pudo completar el pago</h1><p>${message.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])}</p></main></body></html>`,
+          );
+        }
       }
       if (!url.pathname.startsWith('/api/')) {
         const pathname = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
@@ -215,7 +278,13 @@ export function createServer(db, options = {}) {
           method,
           url.pathname,
           method === 'GET' ? Object.fromEntries(url.searchParams) : body,
-          options,
+          {
+            ...options,
+            publicBase:
+              url.pathname.includes('/payments/') && url.pathname.endsWith('/webpay')
+                ? publicBaseUrl(process.env, req)
+                : undefined,
+          },
         ),
       );
       if (method !== 'GET') broadcast(url.pathname.split('/')[2]);

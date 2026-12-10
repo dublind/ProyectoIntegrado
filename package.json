@@ -16,7 +16,8 @@
   },
   "dependencies": {
     "@electric-sql/pglite": "0.5.9",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "transbank-sdk": "^6.1.1"
   },
   "engines": {
     "node": ">=22"

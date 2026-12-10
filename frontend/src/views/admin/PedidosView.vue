@@ -75,15 +75,18 @@
                 </button>
                 <span v-else-if="p.requiereAutorizacion && p.estado !== 'cancelado' && p.estado !== 'entregado'"
                   class="badge badge-alert" title="Lo autoriza el administrativo">Requiere autorización</span>
-                <template v-if="p.estado === 'pendiente_pago'">
-                  <button v-if="p.medioPago === 'webpay'" @click="Webpay(p)" class="btn btn-secondary btn-sm"
-                    title="Webpay real pendiente de Transbank: registra una simulación identificada" :disabled="ocupado">
-                    Confirmar Webpay
+                <div v-if="p.estado === 'pendiente_pago' && puedeCobrar" class="cobrar">
+                  <button type="button" class="btn btn-secondary btn-sm" :id="`cobrar-${p.id}`"
+                    :aria-expanded="menuCobro === p.id" aria-haspopup="menu" :aria-controls="`menu-cobro-${p.id}`"
+                    :disabled="ocupado" @click.stop="alternarCobro(p.id, $event)" @keydown="teclaAbrirCobro($event, p.id)">
+                    Cobrar
                   </button>
-                  <button v-else @click="abrirModalTransferencia(p)" class="btn btn-secondary btn-sm">
-                    Validar transf.
-                  </button>
-                </template>
+                  <div v-if="menuCobro === p.id" :id="`menu-cobro-${p.id}`" class="cobrar-menu" role="menu"
+                    :style="estiloMenu" @keydown="teclaMenu($event, p.id)">
+                    <button type="button" role="menuitem" @click="elegirWebpay(p)">Link de Webpay</button>
+                    <button type="button" role="menuitem" @click="elegirTransferencia(p)">Registrar transferencia</button>
+                  </div>
+                </div>
                 <button v-if="p.estado === 'pagado' && !p.requiereAutorizacion" @click="asignarDespacho(p)"
                   class="btn btn-primary btn-sm" :disabled="ocupado">
                   Asignar hoy
@@ -131,32 +134,75 @@
       </div>
     </div>
 
-    <!-- Validar transferencia bancaria manual -->
+    <!-- Registrar una transferencia ya recibida (no confirma un link Webpay) -->
     <div v-if="modalTransferenciaPedido" class="modal-overlay" @click.self="modalTransferenciaPedido = null">
-      <div class="modal-content" role="dialog" aria-modal="true">
+      <form class="modal-content" role="dialog" aria-modal="true" aria-labelledby="titulo-transferencia" @submit.prevent="confirmarTransferencia">
         <div class="modal-header">
-          <h2>Validar transferencia bancaria</h2>
-          <button @click="modalTransferenciaPedido = null" class="btn-close" aria-label="Cerrar">&times;</button>
+          <h2 id="titulo-transferencia">Registrar transferencia</h2>
+          <button type="button" @click="modalTransferenciaPedido = null" class="btn-close" aria-label="Cerrar">&times;</button>
         </div>
         <div class="modal-body">
           <p class="mb-4">
-            Pedido <strong>{{ modalTransferenciaPedido.codigo }}</strong> · Monto
-            <strong>{{ formatCLP(modalTransferenciaPedido.total) }}</strong>
+            Pedido <strong>{{ modalTransferenciaPedido.codigo }}</strong> · Saldo
+            <strong>{{ formatCLP(saldoTransferencia) }}</strong>
           </p>
           <div class="current-bank-box mb-4">
             <span class="label">Cuenta de abono</span>
             <strong>{{ appStore.cuentaActiva.value.banco }} ({{ appStore.cuentaActiva.value.numeroCuenta }})</strong>
           </div>
           <div class="form-group">
-            <label for="comprobante">Comprobante recibido</label>
-            <input id="comprobante" type="text" v-model="comprobanteNombre" placeholder="comprobante_banco_123.jpg" />
+            <label for="monto-transferencia">Monto</label>
+            <input id="monto-transferencia" v-model.number="transferencia.monto" type="number" min="1" :max="saldoTransferencia" required />
+          </div>
+          <div class="form-group">
+            <label for="fecha-transferencia">Fecha</label>
+            <input id="fecha-transferencia" v-model="transferencia.fecha" type="date" :max="hoyLocal" required />
+          </div>
+          <div class="form-group">
+            <label for="referencia-transferencia">Número de comprobante (opcional)</label>
+            <input id="referencia-transferencia" v-model="transferencia.referencia" type="text" maxlength="80" placeholder="Ej: 001234567" />
+          </div>
+          <div class="form-group">
+            <label for="nota-transferencia">Nota (opcional)</label>
+            <input id="nota-transferencia" v-model="transferencia.nota" type="text" maxlength="80" placeholder="Ej: transferencia de la mañana" />
           </div>
         </div>
         <div class="modal-footer">
-          <button @click="modalTransferenciaPedido = null" class="btn btn-secondary">Cancelar</button>
-          <button @click="confirmarTransferencia" class="btn btn-success" :disabled="ocupado || !comprobanteNombre.trim()">
-            Aprobar y liberar a despacho
+          <button type="button" @click="modalTransferenciaPedido = null" class="btn btn-secondary">Cancelar</button>
+          <button type="submit" class="btn btn-success" :disabled="ocupado || !transferenciaValida">
+            Registrar transferencia
           </button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Link de Webpay Plus (ambiente de integración de Transbank) -->
+    <div v-if="linkPago" class="modal-overlay" @click.self="linkPago = null">
+      <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="titulo-webpay">
+        <div class="modal-header">
+          <h2 id="titulo-webpay">Link de pago Webpay</h2>
+          <button @click="linkPago = null" class="btn-close" aria-label="Cerrar">&times;</button>
+        </div>
+        <div class="modal-body">
+          <p class="mb-4">
+            Pedido <strong>{{ linkPago.codigo }}</strong> ·
+            <strong>{{ formatCLP(linkPago.monto) }}</strong>
+          </p>
+          <p class="text-sm text-muted mb-4">
+            Ambiente de integración de Transbank: no se cobra dinero real. El link no caduca: el cliente puede pagarlo horas después.
+            Cada intento en el formulario de Webpay dura 5 minutos; si se acaba el tiempo, el mismo link abre uno nuevo.
+            El pedido pasa a pagado solo cuando Transbank autoriza.
+          </p>
+          <div class="form-group">
+            <label for="link-webpay">Link de pago</label>
+            <input id="link-webpay" class="link-webpay" type="text" readonly :value="linkPago.enlace" @focus="seleccionarLink" />
+          </div>
+          <p v-if="!linkPago.telefono.trim()" class="text-sm text-muted">Sin teléfono en la ficha: WhatsApp te deja elegir el chat.</p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" @click="copiarLink" class="btn btn-secondary">{{ copiado ? 'Copiado' : 'Copiar link' }}</button>
+          <a class="btn btn-primary" :href="urlWhatsappPago" target="_blank" rel="noopener noreferrer">Enviar por WhatsApp</a>
+          <a class="btn btn-secondary" :href="linkPago.enlace" target="_blank" rel="noopener">Abrir pago</a>
         </div>
       </div>
     </div>
@@ -207,7 +253,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { Eye, Plus, Search } from 'lucide-vue-next';
 import NuevoPedidoModal from '../../components/NuevoPedidoModal.vue';
@@ -215,6 +261,7 @@ import { appStore } from '../../store/useAppStore';
 import { notificar } from '../../store/useToast';
 import { session } from '../../store/useSession';
 import { formatCLP, formatEstado, formatEstadoLabel, getBadgeClass } from '../../utils/formato';
+import { mensajeLinkWebpay, urlWhatsapp } from '../../utils/whatsapp';
 import type { Pedido } from '../../types';
 
 const estadosFiltro = ['todos', 'pendiente_pago', 'pagado', 'programado', 'en_despacho', 'entregado'];
@@ -229,7 +276,14 @@ watch(() => route.query.estado, estado => {
 }, { immediate: true });
 const mostrarModalPedido = ref(false);
 const modalTransferenciaPedido = ref<Pedido | null>(null);
-const comprobanteNombre = ref('');
+const transferencia = ref({ monto: 0, fecha: '', referencia: '', nota: '' });
+const saldoTransferencia = computed(() =>
+  modalTransferenciaPedido.value ? appStore.saldoPendiente(modalTransferenciaPedido.value.id) : 0);
+const transferenciaValida = computed(() =>
+  Number.isInteger(transferencia.value.monto) &&
+  transferencia.value.monto >= 1 &&
+  transferencia.value.monto <= saldoTransferencia.value &&
+  /^\d{4}-\d{2}-\d{2}$/.test(transferencia.value.fecha));
 const pedidoDetalle = ref<Pedido | null>(null);
 
 function conteoEstado(estado: string) {
@@ -253,6 +307,7 @@ const pedidosFiltrados = computed(() => {
 
 const puedeAutorizar = computed(() =>
   session.user?.rol === 'administrador' || session.user?.rol === 'administrativo');
+const puedeCobrar = puedeAutorizar;
 const ocupado = ref(false);
 
 // Ejecuta una acción del servidor y muestra su resultado o el motivo del rechazo
@@ -271,21 +326,165 @@ async function ejecutar(accion: () => Promise<unknown>, exito: string) {
   }
 }
 
-// Webpay real pendiente de Transbank (bug 95): queda registrado como simulación
-function Webpay(p: Pedido) {
-  void ejecutar(() => appStore.simularPagoWebpay(p.id), `Pago Webpay (simulación) de ${p.codigo} registrado. Listo para planificar.`);
+const linkPago = ref<{ codigo: string; enlace: string; monto: number; nombre: string; telefono: string } | null>(null);
+const copiado = ref(false);
+const menuCobro = ref<string | null>(null);
+const estiloMenu = ref({ top: '0px', left: '0px' });
+const hoyLocal = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date());
+
+const urlWhatsappPago = computed(() => {
+  if (!linkPago.value) return 'https://wa.me/';
+  const mensaje = mensajeLinkWebpay({
+    nombre: linkPago.value.nombre,
+    codigo: linkPago.value.codigo,
+    monto: formatCLP(linkPago.value.monto),
+    enlace: linkPago.value.enlace,
+  });
+  return urlWhatsapp(linkPago.value.telefono, mensaje);
+});
+
+function cerrarCobro() {
+  menuCobro.value = null;
+}
+
+function alternarCobro(id: string, event?: Event) {
+  if (menuCobro.value === id) {
+    cerrarCobro();
+    return;
+  }
+  const boton = (event?.currentTarget as HTMLElement | undefined) ?? document.getElementById(`cobrar-${id}`);
+  if (boton) {
+    const rect = boton.getBoundingClientRect();
+    const ancho = 220;
+    const alto = 96;
+    const abreArriba = window.innerHeight - rect.bottom < alto + 80;
+    const left = Math.max(8, Math.min(rect.right - ancho, window.innerWidth - ancho - 8));
+    estiloMenu.value = {
+      top: `${abreArriba ? Math.max(8, rect.top - alto - 4) : rect.bottom + 4}px`,
+      left: `${left}px`,
+    };
+  }
+  menuCobro.value = id;
+  ignorarScroll = true;
+  void nextTick(() => {
+    document.querySelector<HTMLButtonElement>(`#menu-cobro-${id} [role="menuitem"]`)?.focus();
+    setTimeout(() => {
+      ignorarScroll = false;
+    }, 0);
+  });
+}
+
+function teclaAbrirCobro(event: KeyboardEvent, id: string) {
+  if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') {
+    if (menuCobro.value === id && event.key !== 'ArrowDown') return;
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      if (menuCobro.value !== id) alternarCobro(id);
+      else document.querySelector<HTMLButtonElement>(`#menu-cobro-${id} [role="menuitem"]`)?.focus();
+    }
+  }
+}
+
+function teclaMenu(event: KeyboardEvent, id: string) {
+  const items = [...document.querySelectorAll<HTMLButtonElement>(`#menu-cobro-${id} [role="menuitem"]`)];
+  const indice = items.indexOf(document.activeElement as HTMLButtonElement);
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    cerrarCobro();
+    document.getElementById(`cobrar-${id}`)?.focus();
+  } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    const paso = event.key === 'ArrowDown' ? 1 : -1;
+    items[(indice + paso + items.length) % items.length]?.focus();
+  } else if (event.key === 'Tab') {
+    cerrarCobro();
+  }
+}
+
+function clicFueraCobro(event: MouseEvent) {
+  const destino = event.target;
+  if (destino instanceof Element && destino.closest('.cobrar')) return;
+  cerrarCobro();
+}
+
+let ignorarScroll = false;
+function alDesplazar() {
+  if (!ignorarScroll) cerrarCobro();
+}
+onMounted(() => {
+  document.addEventListener('click', clicFueraCobro);
+  window.addEventListener('scroll', alDesplazar, true);
+  window.addEventListener('resize', cerrarCobro);
+});
+onUnmounted(() => {
+  document.removeEventListener('click', clicFueraCobro);
+  window.removeEventListener('scroll', alDesplazar, true);
+  window.removeEventListener('resize', cerrarCobro);
+});
+
+function elegirWebpay(p: Pedido) {
+  cerrarCobro();
+  void Webpay(p);
+}
+
+function elegirTransferencia(p: Pedido) {
+  cerrarCobro();
+  abrirModalTransferencia(p);
+}
+
+async function Webpay(p: Pedido) {
+  if (ocupado.value) return;
+  ocupado.value = true;
+  copiado.value = false;
+  try {
+    const link = await appStore.crearLinkWebpay(p.id);
+    linkPago.value = {
+      codigo: p.codigo,
+      enlace: link.enlace,
+      monto: link.monto,
+      nombre: p.clienteNombre,
+      telefono: p.telefono,
+    };
+  } catch (err) {
+    notificar((err as Error).message, 'error', 6000);
+  } finally {
+    ocupado.value = false;
+  }
+}
+
+function seleccionarLink(event: FocusEvent) {
+  (event.target as HTMLInputElement).select();
+}
+
+async function copiarLink() {
+  if (!linkPago.value) return;
+  try {
+    await navigator.clipboard.writeText(linkPago.value.enlace);
+    copiado.value = true;
+  } catch {
+    notificar('No se pudo copiar. Selecciona el link y cópialo a mano.', 'error');
+  }
 }
 
 function abrirModalTransferencia(p: Pedido) {
   modalTransferenciaPedido.value = p;
-  comprobanteNombre.value = `comprobante_${p.codigo.toLowerCase()}.pdf`;
+  transferencia.value = {
+    monto: appStore.saldoPendiente(p.id),
+    fecha: hoyLocal,
+    referencia: '',
+    nota: '',
+  };
 }
 
 async function confirmarTransferencia() {
   const p = modalTransferenciaPedido.value;
-  if (!p) return;
-  const ok = await ejecutar(() => appStore.validarTransferenciaManual(p.id, comprobanteNombre.value.trim()),
-    `Transferencia de ${p.codigo} aprobada.`);
+  if (!p || !transferenciaValida.value) return;
+  const ok = await ejecutar(() => appStore.registrarTransferencia(p.id, {
+    monto: transferencia.value.monto,
+    fecha: transferencia.value.fecha,
+    referencia: transferencia.value.referencia,
+    nota: transferencia.value.nota,
+  }), `Transferencia de ${p.codigo} registrada. El pedido queda pagado si cubre el saldo.`);
   if (ok) modalTransferenciaPedido.value = null;
 }
 
@@ -328,6 +527,16 @@ const textoAutorizacion = (a: string) => TEXTO_AUTORIZACION[a] ?? a;
 <style scoped>
 .nota-cliente {
   white-space: pre-line;
+}
+
+.link-webpay {
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+}
+
+.modal-footer {
+  flex-wrap: wrap;
 }
 
 .filter-tags {
@@ -435,6 +644,31 @@ const textoAutorizacion = (a: string) => TEXTO_AUTORIZACION[a] ?? a;
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.cobrar-menu {
+  position: fixed;
+  z-index: 260;
+  width: 220px;
+  display: grid;
+  padding: 4px;
+  background: var(--zun-blanco);
+  border: 1px solid var(--zun-border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+
+.cobrar-menu button {
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 6px;
+  font-size: 0.88rem;
+}
+
+.cobrar-menu button:hover,
+.cobrar-menu button:focus {
+  background: var(--zun-blanco-sutil);
+  outline: 2px solid var(--zun-negro);
 }
 
 .empty-state {

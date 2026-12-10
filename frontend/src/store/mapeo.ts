@@ -67,7 +67,9 @@ export const montoPedido = (o: Row) =>
   o.tipo === 'retiro' ? 0 : num(o.cantidad) * num(o.precio_unitario) + num(o.recargo);
 
 const medioDe = (o: Row, pagos: Row[]): Pedido['medioPago'] => {
-  const medio = o.medio_preferido ?? pagos.find(p => p.id_pedido === o.id_pedido)?.medio;
+  const delPedido = pagos.filter(p => p.id_pedido === o.id_pedido);
+  const confirmado = delPedido.find(p => String(p.estado).toUpperCase() === 'CONFIRMADO');
+  const medio = confirmado?.medio ?? o.medio_preferido ?? delPedido[0]?.medio;
   return String(medio ?? '').toUpperCase() === 'WEBPAY' ? 'webpay' : 'transferencia';
 };
 
