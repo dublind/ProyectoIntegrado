@@ -19,6 +19,13 @@ describe('puedeEntrar', () => {
     expect(puedeEntrar(equipo, usuario('chofer'))).toBe(false);
   });
 
+  it('la vista técnica /sistema es solo del dueño', () => {
+    const sistema = ruta([['administrador']]);
+    expect(puedeEntrar(sistema, usuario('administrador'))).toBe(true);
+    expect(puedeEntrar(sistema, usuario('administrativo'))).toBe(false);
+    expect(puedeEntrar(sistema, usuario('chofer'))).toBe(false);
+  });
+
   it('el panel sigue abierto para ventas y cerrado para el chofer', () => {
     const panel = ruta([['administrador', 'administrativo']]);
     expect(puedeEntrar(panel, usuario('administrativo'))).toBe(true);

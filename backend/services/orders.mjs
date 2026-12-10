@@ -248,7 +248,8 @@ async function createRetrieval(db, user, body) {
 }
 
 async function authorizeOrder(db, user, id, body) {
-  permit(user, 'administrativo');
+  // El dueño y ventas pueden soltar un pedido trabado por envases no devueltos.
+  permit(user, 'administrador', 'administrativo');
   fail(!['CON_RETORNO', 'SIN_RETORNO'].includes(body.decision), 'Decisión inválida');
   await one(db, 'SELECT * FROM pedido WHERE id_pedido=$1', [id]);
   await db.query(

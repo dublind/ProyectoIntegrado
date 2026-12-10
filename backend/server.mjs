@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { openDatabase, root } from './db.mjs';
 import { execute, ApiError, fail } from './service.mjs';
 import { constraintMessage } from './shared/errors.mjs';
-import { dispatchNotifications } from './services/notifications.mjs';
+import { createDispatchLoop, dispatchNotifications } from './services/notifications.mjs';
 import { receiveMessages, verifySignature, verifySubscription } from './services/whatsapp.mjs';
 import {
   completeReturn,
@@ -42,8 +42,15 @@ export function createServer(db, options = {}) {
       const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
       if (secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
       const method = req.method;
-      if (url.pathname === '/api/health')
-        return send(200, { ok: true, mode: db.mode ?? 'PostgreSQL local', version: 1 });
+      if (url.pathname === '/api/health') {
+        const pool = typeof db.poolStats === 'function' ? db.poolStats() : undefined;
+        return send(200, {
+          ok: true,
+          mode: db.mode ?? 'PostgreSQL local',
+          version: 1,
+          ...(pool ? { pool } : {}),
+        });
+      }
       const webpayPage = /^\/pago\/([a-f0-9]{64})$/.exec(url.pathname);
       const webpayReturn = url.pathname === '/api/payments/webpay/retorno';
       if (
@@ -228,7 +235,7 @@ export function createServer(db, options = {}) {
         ?.slice(11);
       const session = sessions.get(token);
       fail(!session || session.expires < Date.now(), 'Inicia sesión para continuar', 401);
-      // Un chofer desactivado deja de entrar en el acto, aunque la cookie siga vigente
+      // Cualquier usuario desactivado (chofer, ventas o dueño) pierde la sesión en la siguiente llamada.
       const vigente = (
         await db.query('SELECT activo FROM usuario_local WHERE username=$1', [
           session.user.username,
@@ -236,6 +243,7 @@ export function createServer(db, options = {}) {
       ).rows[0];
       if (!vigente || vigente.activo !== true) {
         sessions.delete(token);
+        for (const listener of listeners) if (listener.token === token) listener.res.end();
         fail(true, 'Inicia sesión para continuar', 401);
       }
       if (url.pathname === '/api/auth/me') return send(200, session.user);
@@ -353,14 +361,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     await unlink(lock).catch(() => {});
     process.exit(1);
   });
-  // Envía los avisos pendientes a clientes cada minuto (con reintentos controlados)
-  const dispatcher = setInterval(() => {
-    dispatchNotifications(db).catch((e) => console.error('Avisos:', e.message));
-  }, 60000);
-  dispatcher.unref();
+  // Envía los avisos pendientes a clientes cada minuto (con reintentos controlados).
+  // Si el ciclo anterior sigue en un reintento, el siguiente turno no abre otro.
+  const dispatcher = createDispatchLoop(() => dispatchNotifications(db));
   const stop = () =>
     server.close(async () => {
-      clearInterval(dispatcher);
+      dispatcher.stop();
       await db.close();
       await unlink(lock).catch(() => {});
       process.exit(0);

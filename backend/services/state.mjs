@@ -113,20 +113,14 @@ export async function getState(db, user) {
     };
   }
 
-  // Incluir la nota privada en la misma consulta y solo para el administrativo.
+  // Dueño y ventas ven la nota de coordinación. El chofer no llega a esta rama.
   const clients = await rows(
     db,
-    `SELECT id_cliente, rut, nombre, telefono, email, activo
-            ${isAdministrative ? ', nota_no_retornados' : ''}
+    `SELECT id_cliente, rut, nombre, telefono, email, activo, nota_no_retornados
      FROM cliente
      ORDER BY id_cliente`,
   );
   const orders = await listOrders(db);
-  if (!isAdministrative) {
-    for (const currentOrder of orders) {
-      delete currentOrder.observacion_autorizacion;
-    }
-  }
 
   // Saldos por ubicación y condición: disponibles, en furgones, rotos y bajas por separado
   const balances = await rows(

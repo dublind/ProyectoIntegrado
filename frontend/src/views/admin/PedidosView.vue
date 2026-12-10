@@ -68,7 +68,7 @@
             </td>
             <td data-label="Acción">
               <div class="action-buttons">
-                <button v-if="p.requiereAutorizacion && esAdministrativo && p.estado !== 'cancelado' && p.estado !== 'entregado'"
+                <button v-if="p.requiereAutorizacion && puedeAutorizar && p.estado !== 'cancelado' && p.estado !== 'entregado'"
                   @click="abrirAutorizacion(p)" class="btn btn-secondary btn-sm"
                   title="Cliente con envases no retornados: coordina por WhatsApp y decide">
                   Autorizar
@@ -103,7 +103,7 @@
 
     <NuevoPedidoModal v-if="mostrarModalPedido" @cerrar="mostrarModalPedido = false" />
 
-    <!-- Autorizar pedido de un cliente con envases no retornados (solo administrativo) -->
+    <!-- Autorizar pedido de un cliente con envases no retornados (dueño o ventas) -->
     <div v-if="modalAutorizacion" class="modal-overlay" @click.self="modalAutorizacion = null">
       <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="titulo-autorizar">
         <div class="modal-header">
@@ -279,7 +279,8 @@ const pedidosFiltrados = computed(() => {
   });
 });
 
-const esAdministrativo = computed(() => session.user?.rol === 'administrativo');
+const puedeAutorizar = computed(() =>
+  session.user?.rol === 'administrador' || session.user?.rol === 'administrativo');
 const ocupado = ref(false);
 
 // Ejecuta una acción del servidor y muestra su resultado o el motivo del rechazo

@@ -22,6 +22,12 @@ async function openPostgres(connectionString) {
   });
   types.setTypeParser(1082, (v) => new Date(v));
   const pool = watchPool(new pg.Pool(poolConfig(connectionString)));
+  return createPgDatabase(pool);
+}
+
+// Misma interfaz que PGlite. `withLock` entrega la conexión del candado: el
+// arranque no pide otro cliente del pool (session mode 5432 ni transaccional 6543).
+export function createPgDatabase(pool) {
   const wrap = (client) => ({
     query: (sql, params = []) => client.query(sql, params),
     // Sin parámetros pg usa el protocolo simple, que admite varias sentencias (scripts .sql)
@@ -30,13 +36,23 @@ async function openPostgres(connectionString) {
   return {
     ...wrap(pool),
     mode: 'PostgreSQL',
-    async transaction(fn) {
+    transaction(fn) {
       return withTransaction(pool, (client) => fn(wrap(client)));
     },
-    // Candado de la transacción de arranque. Vale en session mode (5432) y en el
-    // pooler transaccional (6543): el lock no se queda pegado a otra sesión.
-    async withLock(fn) {
-      return withAdvisoryLock(pool, fn);
+    withLock(fn) {
+      return withAdvisoryLock(pool, (client) => {
+        const locked = wrap(client);
+        // Ya hay BEGIN y el candado en esta conexión. Otro checkout agotaría el pool.
+        locked.transaction = (inner) => inner(locked);
+        return fn(locked);
+      });
+    },
+    poolStats() {
+      return {
+        totalCount: pool.totalCount,
+        idleCount: pool.idleCount,
+        waitingCount: pool.waitingCount,
+      };
     },
     close: () => pool.end(),
   };
@@ -56,7 +72,7 @@ export async function openDatabase({ memory = false, password, dataDir, connecti
   }
   // Base nueva: modelo de Agustín + extensión del Sprint 1 + usuarios iniciales.
   // En PostgreSQL gestionado un candado evita que dos instancias la creen a la vez.
-  if (db.withLock) await db.withLock(() => initialize(db, { memory, password, url }));
+  if (db.withLock) await db.withLock((locked) => initialize(locked, { memory, password, url }));
   else await initialize(db, { memory, password, url });
   return db;
 }

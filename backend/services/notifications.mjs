@@ -250,6 +250,28 @@ export async function dispatchNotifications(db, sender = whatsappSender(), optio
   return result;
 }
 
+// Un ciclo que sigue reintentando no debe convivir con el siguiente: cada uno
+// pide clientes del mismo pool de 3. Si el anterior no terminó, este turno se salta.
+export function createDispatchLoop(run, options = {}) {
+  let active = false;
+  const onError = options.onError ?? ((error) => console.error('Avisos:', error.message));
+  const tick = () => {
+    if (active) return null;
+    active = true;
+    const job = Promise.resolve()
+      .then(run)
+      .catch(onError)
+      .finally(() => {
+        active = false;
+      });
+    job.catch(() => {});
+    return job;
+  };
+  const timer = setInterval(tick, options.intervalMs ?? 60_000);
+  if (typeof timer.unref === 'function') timer.unref();
+  return { tick, stop: () => clearInterval(timer) };
+}
+
 export async function handleNotifications(db, user, method, id, action, body, context = {}) {
   permit(user, 'administrador', 'administrativo');
 
