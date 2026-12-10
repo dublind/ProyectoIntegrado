@@ -271,6 +271,19 @@ function linkPayload(payment, base, reused) {
   };
 }
 
+// El medio que se ve en Pedidos, mientras no hay un pago confirmado, es medio_preferido.
+// Emitir el link es la decisión de cobrar por Webpay: se actualiza aquí, en la misma
+// transacción del request, para que la lista no siga diciendo Transferencia.
+async function preferWebpay(db, user, order) {
+  if (order.medio_preferido === 'WEBPAY') return;
+  await db.query(`UPDATE pedido SET medio_preferido='WEBPAY' WHERE id_pedido=$1`, [
+    order.id_pedido,
+  ]);
+  await audit(db, user, 'Pasar pedido a Webpay', order.id_pedido, {
+    anterior: order.medio_preferido ?? null,
+  });
+}
+
 export async function createPaymentLink(db, user, orderId, context = {}) {
   webpaySettings(process.env);
   const base = context.publicBase;
@@ -278,10 +291,10 @@ export async function createPaymentLink(db, user, orderId, context = {}) {
   const order = await getOrder(db, integer(orderId, 'Pedido', 1, 2147483647));
   fail(order.tipo === 'retiro', 'Un retiro de envases no se cobra', 409);
   fail(order.nombre_estado === 'Cancelado', 'El pedido está cancelado', 409);
-  fail(order.medio_preferido === 'TRANSFERENCIA', 'Este pedido se cobra por transferencia', 409);
   const amount = saldo(order);
   fail(amount <= 0, 'El pedido no tiene saldo pendiente', 409);
   await db.query('SELECT id_pedido FROM pedido WHERE id_pedido=$1 FOR UPDATE', [order.id_pedido]);
+  await preferWebpay(db, user, order);
   const existing = (
     await db.query(
       `SELECT * FROM pago WHERE id_pedido=$1 AND enlace_token IS NOT NULL ORDER BY id_pago DESC LIMIT 1`,

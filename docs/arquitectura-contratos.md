@@ -24,7 +24,7 @@ Las rutas de negocio requieren sesión, salvo el link de pago (`/pago/:token`) y
 | `/api/orders`, `/orders/:id` | POST/GET | Crear pedido/detalle e historial |
 | `/api/orders/:id/authorize` | POST | Solo administrativo; `CON_RETORNO` o `SIN_RETORNO` y motivo |
 | `/api/payments`, `/payments/:id/validate` | POST | Referencia, medio y monto; confirmar/rechazar con autor/fecha. Un link Webpay no se confirma por esta vía |
-| `/api/payments/:id/webpay` | POST | Link de pago Webpay Plus (integración). Lo abre el cliente sin sesión en `/pago/:token` |
+| `/api/payments/:id/webpay` | POST | Link de pago Webpay Plus (integración) para cualquier pedido con saldo. Si el medio era transferencia, pasa a Webpay. Lo abre el cliente sin sesión en `/pago/:token` |
 | `/api/payments/webpay/retorno` | GET/POST | Retorno de Transbank: commit idempotente, anulación o timeout |
 | `/api/vehicles`, `/vehicles/:id` | POST/PATCH/DELETE | Capacidades, edición y desactivación preservando historial |
 | `/api/turns`, `/turns/:id/vehicle`, `/start`, `/close` | POST | Planificación, carga atómica y descarga/continuidad |
@@ -47,7 +47,7 @@ Las rutas de negocio requieren sesión, salvo el link de pago (`/pago/:token`) y
 
 ## Fallos de integración
 
-- **Webpay:** el panel entrega un link de Webpay Plus contra el ambiente de integración de Transbank (`WEBPAY_ENV=integration`). El commit lo hace el servidor al retorno, una sola vez; anulación, timeout o rechazo dejan el pedido pendiente y no lo encolan dos veces. No hay credenciales ni host de producción en esta versión. El registro manual (`POST /payments` + validar) sigue para transferencias y para pruebas internas; no confirma un link Webpay.
+- **Webpay:** el panel entrega un link de Webpay Plus contra el ambiente de integración de Transbank (`WEBPAY_ENV=integration`) para cualquier pedido impago, también si se tomó por transferencia; en ese caso `medio_preferido` pasa a `WEBPAY`. El commit lo hace el servidor al retorno, una sola vez; anulación, timeout o rechazo dejan el pedido pendiente y no lo encolan dos veces. No hay credenciales ni host de producción en esta versión. El registro manual (`POST /payments` + validar) sigue para transferencias de cualquier pedido impago; no confirma un link Webpay.
 - **WhatsApp:** la coordinación es humana; la app conserva motivo/autorización. El adaptador futuro necesita número, permisos y plantillas; un fallo de envío no supone aceptación del cliente ni modificación de stock.
 - **Geografía:** se ordenan coordenadas reales guardadas en las direcciones (latitud/longitud), con ubicaciones faltantes al final. Esto es orden geográfico básico; no se declara optimización vial. El enlace Maps permite revisar la dirección.
 - **Sin conexión:** el chofer mantiene su última ruta local y almacena entregas/retiros en IndexedDB con evento único. El servidor valida al recuperar conexión; conflictos permanecen visibles. No se cachean sesiones ni pagos en el service worker. Un registro en cola no se muestra como confirmado por el servidor.

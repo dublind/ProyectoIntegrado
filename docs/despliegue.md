@@ -49,7 +49,7 @@ Pendiente (PBI 105): `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VER
 
 ## Webpay Plus (integración)
 
-En Pedidos, «Cobrar» abre «Link de Webpay» o «Registrar transferencia». El link (`/pago/…`) no caduca: el cliente puede pagarlo horas después por WhatsApp. Al abrirlo, el servidor crea un intento en el ambiente de integración. Ese intento dura 5 minutos; si se acaba, reabrir el mismo link inicia otro. Al volver, el servidor hace el commit y deja el pago `CONFIRMADO` y el pedido `Pagado`, o `RECHAZADO` si Transbank rechaza, el cliente anula o se agota el tiempo. Un commit repetido no libera el pedido dos veces. Un link Webpay no se confirma a mano. La transferencia sí: queda registrada y, si cubre el saldo, el pedido se muestra pagado por transferencia.
+En Pedidos, «Cobrar» abre «Link de Webpay» y «Registrar transferencia» en todo pedido pendiente de pago, aunque se haya tomado por transferencia. «Link de Webpay» crea o reutiliza el link y, si el medio era transferencia, el pedido pasa a Webpay. El link (`/pago/…`) no caduca: el cliente puede pagarlo horas después por WhatsApp. Al abrirlo, el servidor crea un intento en el ambiente de integración. Ese intento dura 5 minutos; si se acaba, reabrir el mismo link inicia otro. Al volver, el servidor hace el commit y deja el pago `CONFIRMADO` y el pedido `Pagado`, o `RECHAZADO` si Transbank rechaza, el cliente anula o se agota el tiempo. Un commit repetido no libera el pedido dos veces. Un link Webpay no se confirma a mano. La transferencia sí: queda registrada y, si cubre el saldo, el pedido se muestra pagado por transferencia.
 
 Variables a agregar en Railway, servicio `web`, con estos valores (son las credenciales públicas de integración documentadas por Transbank, no las de producción):
 

@@ -75,7 +75,7 @@
                 </button>
                 <span v-else-if="p.requiereAutorizacion && p.estado !== 'cancelado' && p.estado !== 'entregado'"
                   class="badge badge-alert" title="Lo autoriza el administrativo">Requiere autorización</span>
-                <div v-if="p.estado === 'pendiente_pago' && puedeCobrar" class="cobrar">
+                <div v-if="opcionesCobro(p.estado).length && puedeCobrar" class="cobrar">
                   <button type="button" class="btn btn-secondary btn-sm" :id="`cobrar-${p.id}`"
                     :aria-expanded="menuCobro === p.id" aria-haspopup="menu" :aria-controls="`menu-cobro-${p.id}`"
                     :disabled="ocupado" @click.stop="alternarCobro(p.id, $event)" @keydown="teclaAbrirCobro($event, p.id)">
@@ -83,8 +83,10 @@
                   </button>
                   <div v-if="menuCobro === p.id" :id="`menu-cobro-${p.id}`" class="cobrar-menu" role="menu"
                     :style="estiloMenu" @keydown="teclaMenu($event, p.id)">
-                    <button type="button" role="menuitem" @click="elegirWebpay(p)">Link de Webpay</button>
-                    <button type="button" role="menuitem" @click="elegirTransferencia(p)">Registrar transferencia</button>
+                    <button v-for="opcion in opcionesCobro(p.estado)" :key="opcion" type="button" role="menuitem"
+                      @click="elegirCobro(opcion, p)">
+                      {{ etiquetaCobro[opcion] }}
+                    </button>
                   </div>
                 </div>
                 <button v-if="p.estado === 'pagado' && !p.requiereAutorizacion" @click="asignarDespacho(p)"
@@ -195,12 +197,13 @@
           </p>
           <div class="form-group">
             <label for="link-webpay">Link de pago</label>
-            <input id="link-webpay" class="link-webpay" type="text" readonly :value="linkPago.enlace" @focus="seleccionarLink" />
+            <input id="link-webpay" ref="campoLink" class="link-webpay" type="text" readonly :value="linkPago.enlace" @focus="seleccionarLink" />
           </div>
+          <p v-if="avisoCopia" class="text-sm" role="status">{{ avisoCopia }}</p>
           <p v-if="!linkPago.telefono.trim()" class="text-sm text-muted">Sin teléfono en la ficha: WhatsApp te deja elegir el chat.</p>
         </div>
         <div class="modal-footer">
-          <button type="button" @click="copiarLink" class="btn btn-secondary">{{ copiado ? 'Copiado' : 'Copiar link' }}</button>
+          <button type="button" @click="copiarLink" class="btn btn-secondary" :aria-live="copiado ? 'polite' : 'off'">{{ copiado ? 'Copiado' : 'Copiar link' }}</button>
           <a class="btn btn-primary" :href="urlWhatsappPago" target="_blank" rel="noopener noreferrer">Enviar por WhatsApp</a>
           <a class="btn btn-secondary" :href="linkPago.enlace" target="_blank" rel="noopener">Abrir pago</a>
         </div>
@@ -260,7 +263,9 @@ import NuevoPedidoModal from '../../components/NuevoPedidoModal.vue';
 import { appStore } from '../../store/useAppStore';
 import { notificar } from '../../store/useToast';
 import { session } from '../../store/useSession';
+import { etiquetaCobro, opcionesCobro, type OpcionCobro } from '../../utils/cobro';
 import { formatCLP, formatEstado, formatEstadoLabel, getBadgeClass } from '../../utils/formato';
+import { copiarTexto } from '../../utils/portapapeles';
 import { mensajeLinkWebpay, urlWhatsapp } from '../../utils/whatsapp';
 import type { Pedido } from '../../types';
 
@@ -327,7 +332,9 @@ async function ejecutar(accion: () => Promise<unknown>, exito: string) {
 }
 
 const linkPago = ref<{ codigo: string; enlace: string; monto: number; nombre: string; telefono: string } | null>(null);
+const campoLink = ref<HTMLInputElement | null>(null);
 const copiado = ref(false);
+const avisoCopia = ref('');
 const menuCobro = ref<string | null>(null);
 const estiloMenu = ref({ top: '0px', left: '0px' });
 const hoyLocal = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date());
@@ -422,20 +429,17 @@ onUnmounted(() => {
   window.removeEventListener('resize', cerrarCobro);
 });
 
-function elegirWebpay(p: Pedido) {
+function elegirCobro(opcion: OpcionCobro, p: Pedido) {
   cerrarCobro();
-  void Webpay(p);
+  if (opcion === 'webpay') void abrirLinkWebpay(p);
+  else abrirModalTransferencia(p);
 }
 
-function elegirTransferencia(p: Pedido) {
-  cerrarCobro();
-  abrirModalTransferencia(p);
-}
-
-async function Webpay(p: Pedido) {
+async function abrirLinkWebpay(p: Pedido) {
   if (ocupado.value) return;
   ocupado.value = true;
   copiado.value = false;
+  avisoCopia.value = '';
   try {
     const link = await appStore.crearLinkWebpay(p.id);
     linkPago.value = {
@@ -458,12 +462,14 @@ function seleccionarLink(event: FocusEvent) {
 
 async function copiarLink() {
   if (!linkPago.value) return;
-  try {
-    await navigator.clipboard.writeText(linkPago.value.enlace);
+  const resultado = await copiarTexto(linkPago.value.enlace, campoLink.value);
+  if (resultado === 'copiado') {
     copiado.value = true;
-  } catch {
-    notificar('No se pudo copiar. Selecciona el link y cópialo a mano.', 'error');
+    avisoCopia.value = '';
+    return;
   }
+  copiado.value = false;
+  avisoCopia.value = 'El link quedó seleccionado. Cópialo con Ctrl+C.';
 }
 
 function abrirModalTransferencia(p: Pedido) {

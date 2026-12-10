@@ -107,6 +107,7 @@ function textoActividad(a: Row, pedidos: Map<number, Row>): { texto: string; tip
   };
   switch (a.accion) {
     case 'Crear pedido': return { texto: `Nuevo pedido ${pedido(a.entidad)}.`, tipo: 'info' };
+    case 'Pasar pedido a Webpay': return { texto: `${pedido(a.entidad)} pasa a cobro por Webpay.`, tipo: 'info' };
     case 'Revisar pago': return { texto: `Pago ${d.estado === 'RECHAZADO' ? 'rechazado' : 'validado'} (N° ${a.entidad}).`, tipo: d.estado === 'RECHAZADO' ? 'error' : 'exito' };
     case 'Planificar pedido': return { texto: `${pedido(a.entidad)} planificado para el ${soloFecha(d.fecha).slice(8, 10)}-${soloFecha(d.fecha).slice(5, 7)}.`, tipo: 'info' };
     case 'Mover pedido de turno': return { texto: `${pedido(a.entidad)} movido de furgón o día.`, tipo: 'info' };
