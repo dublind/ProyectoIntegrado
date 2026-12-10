@@ -13,7 +13,7 @@ Usted ve las paradas de su furgón, en el orden del recorrido, y registra lo que
 - Avisar si no hay nadie o si se rompió un botellón.
 - Volver a bodega y cerrar la ruta.
 
-Usted no cobra, no arma el calendario, no da de baja envases y no ve el panel de la oficina. Si abre Indicadores, Pedidos u otra pantalla del escritorio, el sistema lo devuelve a su ruta.
+Usted no cobra, no arma el calendario, no da de baja envases y no ve el panel de la oficina. Si abre Indicadores, Pedidos, Equipo u otra pantalla del escritorio, el sistema lo devuelve a su ruta. Para un usuario nuevo o una clave nueva, pídaselo al dueño.
 
 No se piden fotos en la calle. La revisión de los bidones es física, al volver a bodega: si salió con 20 llenos, vuelve con 20 envases entre vacíos, llenos no entregados y rotos informados.
 
@@ -25,7 +25,7 @@ No se piden fotos en la calle. La revisión de los bidones es física, al volver
 
 ![Inicio de sesión en el teléfono](img/login-movil.png)
 
-Si los datos no sirven, aparece **Usuario o contraseña incorrectos**. Pida la clave a la oficina. La aplicación no tiene una pantalla para cambiarla.
+Si los datos no sirven, aparece **Usuario o contraseña incorrectos**. Pida la clave al dueño. Usted no puede cambiarla ni crear otra cuenta: eso está en **Equipo de reparto**, y solo lo ve el dueño.
 
 Al entrar llega directo a **Mi ruta**. Arriba a la izquierda está el botón para cerrar sesión. El dueño, si abre esta misma app, ve ahí una flecha para volver a su panel y puede elegir cualquier furgón. Usted ve el suyo.
 
@@ -162,6 +162,10 @@ Para el trabajo del día use la app con la que entró (carga, parada y cierre). 
 
 **Marqué todo sin señal y la oficina dice que no lo ve.** Ponga el botón en **Online** con señal y espere a que se envíen las acciones pendientes.
 
-**Me pide la contraseña a cada rato.** La sesión dura 8 horas. Si el teléfono estuvo sin conexión, la app puede seguir con la ruta ya abierta. Si le pide entrar, use la misma clave. No hay pantalla para cambiarla.
+**Me pide la contraseña a cada rato.** La sesión dura 8 horas. Si el teléfono estuvo sin conexión, la app puede seguir con la ruta ya abierta. Si le pide entrar, use la misma clave. Usted no cambia la clave: la cambia el dueño en **Equipo**.
+
+**El dueño me desactivó.** No puede entrar. El aviso es el mismo de una clave mala: **Usuario o contraseña incorrectos**. Si tenía la app abierta, la siguiente acción le pide iniciar sesión y tampoco entra. Pídale al dueño que presione **Activar**. Las rutas que ya hizo no se borran.
+
+**No veo Equipo ni puedo crear a otro chofer.** Esa pantalla es solo del dueño.
 
 **¿Tengo que sacar foto del bidón o del comprobante?** No. En la calle no hay foto obligatoria. El comprobante de pago lo revisa la oficina.

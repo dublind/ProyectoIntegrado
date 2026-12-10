@@ -24,9 +24,10 @@ Lo que este perfil no hace:
 - Rellenar vacíos, cambiar precio o cupos, pausar la venta.
 - Dar de baja un roto o un envase de 60 días.
 - Abrir la app del chofer. Si escribe esa dirección, el sistema lo devuelve a Indicadores.
+- Abrir **Equipo de reparto**. Si escribe `/equipo`, vuelve a Indicadores.
 - Exportar el libro de movimientos. Eso está en la pantalla técnica y solo lo tiene el dueño.
 
-No hay una pantalla para crear usuarios ni para cambiar la contraseña.
+Usted no crea choferes ni les cambia la clave. Pídale eso al dueño.
 
 ## Cómo entrar
 
@@ -217,6 +218,17 @@ Ahí hay Resumen, Clientes, Pedidos, Pagos, Despacho e Inventario. En Pagos se l
 
 El día a día se hace en Indicadores, Pedidos, Planificación, Inventario y Seguimiento. Esta pantalla es un apoyo para fichas, historial y pagos.
 
+## Equipo de reparto
+
+Esa pantalla es del dueño. En su menú no aparece **Equipo**. En el teléfono tampoco está en la barra de abajo.
+
+Si necesita un chofer nuevo, un cambio de nombre, una clave nueva, o que alguien deje de entrar, pídaselo al dueño. Él lo hace en **Equipo de reparto**, desde el computador o el teléfono.
+
+| Qué puede hacer | Dueño | Usted (ventas y coordinación) | Chofer |
+| --- | --- | --- | --- |
+| Ver y usar Equipo de reparto | Sí | No | No |
+| Crear, editar, cambiar clave, desactivar o activar un chofer | Sí | No | No |
+
 ## Problemas frecuentes
 
 **Entré y no veo la app del chofer.** Es lo esperado. Esa app es del chofer y del dueño. Usted arma la ruta; ellos la recorren.
@@ -239,6 +251,6 @@ El día a día se hace en Indicadores, Pedidos, Planificación, Inventario y Seg
 
 **La cuenta del comprobante no es la de siempre.** Mire la cuenta activa en Inventario y en la ventana de la transferencia. Si cambió después de muchos comprobantes, avise a quien mantiene el sistema. La regla del negocio es una sola cuenta. El programa todavía puede pasar a otra al llegar a 45 comprobantes validados.
 
-**No encuentro usuarios ni cambio de clave.** No hay esa pantalla. Pida el usuario a quien instaló AguaMantra.
+**Necesito un chofer nuevo o cambiarle la clave.** Eso lo hace el dueño en **Equipo**. Usted no tiene ese menú. Si abre `/equipo`, vuelve a Indicadores.
 
 **El chofer dice que ya marcó la entrega y aquí no aparece.** Si estaba sin señal, el cambio está en su teléfono hasta que vuelva a **Online**. Cuando se envía, lo verá en Actividad y en la ruta.

@@ -14,9 +14,10 @@ Usted ve toda la operación del día y puede hacer el trabajo de oficina: pedido
 - Dar de baja un bidón roto, después de revisarlo y sacarlo de la bodega.
 - Dar de baja un envase que lleva 60 días sin volver.
 - Abrir la app del chofer y registrar la ruta si hace falta.
+- Crear choferes, cambiarles el nombre y la clave, y desactivarlos o volver a activarlos, desde el computador o el teléfono.
 - Descargar el libro de movimientos desde la pantalla técnica del sistema.
 
-La aplicación no tiene una pantalla para crear usuarios, borrar usuarios ni cambiar la contraseña. Esas cuentas las prepara quien instala el sistema.
+Esa pantalla de choferes se llama **Equipo de reparto**. No crea la cuenta de ventas ni cambia su propia clave. Esas cuentas las prepara quien instala el sistema.
 
 ## Cómo entrar
 
@@ -48,7 +49,9 @@ En **Operación**:
 - **Inventario**
 - **Seguimiento**
 
-En **Terreno**, solo usted ve **App del chofer**. El perfil de ventas no tiene ese enlace. Si esa persona abre la dirección de la app del chofer, vuelve a Indicadores.
+En **Terreno**, solo usted ve **Equipo** y **App del chofer**. El perfil de ventas no tiene esos enlaces. Si esa persona abre `/equipo` o la app del chofer, vuelve a Indicadores.
+
+En el teléfono la barra de abajo dice **Inicio**, **Pedidos**, **Plan**, **Stock**, **Mapa**, **Equipo** y **Chofer**. **Equipo** y **Chofer** solo aparecen en su cuenta.
 
 Arriba, de izquierda a derecha:
 
@@ -231,6 +234,88 @@ Usted ve los avisos de la oficina y los de administración. El perfil de ventas 
 
 Ejemplos que puede encontrar: pago aprobado, pedido en camino, entrega, ausencia, envase por retirar, no retornado a los 30 días, y a los 60 días un aviso para que usted registre la baja.
 
+## Equipo de reparto
+
+En el menú, **Terreno → Equipo**. También puede abrir `/equipo`. Sirve para las cuentas de los choferes. En el teléfono se usa igual que en el computador: botones grandes y las tarjetas una debajo de la otra.
+
+| Qué puede hacer | Dueño | Ventas y coordinación | Chofer |
+| --- | --- | --- | --- |
+| Ver Equipo de reparto | Sí | No. Vuelve a Indicadores | No. Vuelve a su ruta |
+| Crear un chofer | Sí | No | No |
+| Cambiar el nombre | Sí | No | No |
+| Cambiar la clave del chofer | Sí | No | No |
+| Desactivar o volver a activar | Sí | No | No |
+
+![Equipo de reparto en el computador](img/equipo-escritorio.png)
+
+![Equipo de reparto en el teléfono](img/equipo-movil.png)
+
+Cada tarjeta muestra el nombre, el usuario, si está **Activo** o **Inactivo**, y los botones **Editar nombre**, **Cambiar clave** y **Desactivar** (o **Activar**).
+
+### Crear un chofer
+
+1. Presione **Nuevo chofer**.
+2. Escriba el **Usuario**. Minúsculas, números, punto o guion, sin espacios. Si lo escribe con mayúsculas, queda en minúsculas. Debe tener entre 3 y 32 caracteres. El guion bajo también se acepta.
+3. Escriba el **Nombre** que verá la oficina.
+4. Escriba la **Clave**. Mínimo 10 caracteres. Entréguesela al chofer por un medio privado.
+5. Presione **Guardar**.
+
+El aviso dice **Chofer creado. Ya puede iniciar sesión.** Con ese usuario y esa clave entra directo a la app del teléfono.
+
+![Formulario de chofer nuevo en el computador](img/equipo-nuevo-escritorio.png)
+
+![Formulario de chofer nuevo en el teléfono](img/equipo-nuevo-movil.png)
+
+Si el usuario ya existe, la pantalla avisa **Ya existe un usuario con ese nombre**.
+
+### Cambiar el nombre
+
+1. En la tarjeta, presione **Editar nombre**.
+2. El usuario no se puede cambiar. Solo el nombre.
+3. Presione **Guardar**. El aviso dice **Nombre actualizado.**
+
+![Editar el nombre en el computador](img/equipo-nombre-escritorio.png)
+
+![Editar el nombre en el teléfono](img/equipo-nombre-movil.png)
+
+### Cambiar la clave
+
+1. Presione **Cambiar clave**.
+2. Escriba la clave nueva (mínimo 10 caracteres) y **Guardar**.
+3. La clave anterior deja de servir en el acto. Avise al chofer.
+
+![Cambiar la clave en el computador](img/equipo-clave-escritorio.png)
+
+![Cambiar la clave en el teléfono](img/equipo-clave-movil.png)
+
+Si la clave es más corta, no se guarda.
+
+### Desactivar y volver a activar
+
+Desactivar no borra las rutas que el chofer ya hizo. Esa persona deja de poder entrar. Si tenía la sesión abierta, la siguiente acción le pide iniciar sesión de nuevo, y el ingreso tampoco funciona.
+
+1. Presione **Desactivar**.
+2. Lea el aviso: esa persona no podrá iniciar sesión y las rutas hechas se conservan.
+3. Presione **Desactivar chofer**.
+
+![Confirmación en el computador](img/equipo-desactivar-escritorio.png)
+
+En el teléfono la confirmación sube desde abajo de la pantalla.
+
+![Confirmación en el teléfono](img/equipo-desactivar-movil.png)
+
+La tarjeta queda **Inactivo** y el botón pasa a **Activar**.
+
+![Chofer inactivo, con el botón Activar](img/equipo-inactivo-escritorio.png)
+
+**Activar** le devuelve el ingreso con la misma clave.
+
+No se puede desactivar a un chofer que tiene una ruta en curso. El aviso dice **Este chofer tiene una ruta en curso. Ciérrala antes de desactivarlo.** Cierre esa ruta en Planificación, o pídale que la cierre en su teléfono, y vuelva a intentar.
+
+![Aviso cuando la ruta sigue abierta](img/equipo-ruta-en-curso-escritorio.png)
+
+Un chofer desactivado ve el mismo mensaje que una clave mala: **Usuario o contraseña incorrectos**. No dice “cuenta desactivada”.
+
 ## App del chofer
 
 En el menú, **Terreno → App del chofer**. En el teléfono se ve igual que la app del chofer, con una diferencia: arriba a la izquierda hay una flecha para volver al panel. El chofer, en ese lugar, cierra su sesión.
@@ -287,6 +372,10 @@ En Inventario de esta pantalla, solo usted tiene **Exportar movimientos (CSV)**.
 
 **La cuenta de transferencia cambió sola.** La pantalla muestra siempre la cuenta que está activa. La regla del negocio es una sola cuenta. Si después de muchos comprobantes ve otro número, no lo use como procedimiento nuevo: avise a quien mantiene el sistema. En el programa todavía existe un cambio automático al llegar a 45 comprobantes validados.
 
-**No encuentro dónde crear un usuario o cambiar la clave.** Esa pantalla no existe. Pida el cambio a quien administra la instalación.
+**Quiero crear un chofer o cambiarle la clave.** Abra **Equipo**. Esa pantalla solo administra choferes. No crea la cuenta de ventas ni cambia la suya.
+
+**Desactivar no funciona y habla de una ruta en curso.** El furgón de esa persona todavía no cerró el día. Ciérrelo en Planificación y repita **Desactivar**.
+
+**El chofer dice que su clave no entra.** Si lo desactivó, primero **Activar**. Si le cambió la clave, entréguele la nueva. El aviso en ambos casos es **Usuario o contraseña incorrectos**.
 
 **El chofer trabajó sin señal.** Cuando vuelva a tener internet y la app esté en **Online**, los pendientes se envían. Un cambio guardado solo en el teléfono no significa que usted ya lo vio. Espere a que desaparezca el aviso de acciones por enviar.
