@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { openDatabase, root } from './db.mjs';
 import { execute, ApiError, fail } from './service.mjs';
 import { constraintMessage } from './shared/errors.mjs';
-import { dispatchNotifications } from './services/notifications.mjs';
+import { createDispatchLoop, dispatchNotifications } from './services/notifications.mjs';
 import { receiveMessages, verifySignature, verifySubscription } from './services/whatsapp.mjs';
 // options.sender reemplaza el canal de WhatsApp (pruebas); sin él se usan las variables de entorno
 export function createServer(db, options = {}) {
@@ -36,8 +36,15 @@ export function createServer(db, options = {}) {
       const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
       if (secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
       const method = req.method;
-      if (url.pathname === '/api/health')
-        return send(200, { ok: true, mode: db.mode ?? 'PostgreSQL local', version: 1 });
+      if (url.pathname === '/api/health') {
+        const pool = typeof db.poolStats === 'function' ? db.poolStats() : undefined;
+        return send(200, {
+          ok: true,
+          mode: db.mode ?? 'PostgreSQL local',
+          version: 1,
+          ...(pool ? { pool } : {}),
+        });
+      }
       if (!url.pathname.startsWith('/api/')) {
         const pathname = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
         const base = path.resolve(root, 'frontend/dist');
@@ -284,14 +291,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     await unlink(lock).catch(() => {});
     process.exit(1);
   });
-  // Envía los avisos pendientes a clientes cada minuto (con reintentos controlados)
-  const dispatcher = setInterval(() => {
-    dispatchNotifications(db).catch((e) => console.error('Avisos:', e.message));
-  }, 60000);
-  dispatcher.unref();
+  // Envía los avisos pendientes a clientes cada minuto (con reintentos controlados).
+  // Si el ciclo anterior sigue en un reintento, el siguiente turno no abre otro.
+  const dispatcher = createDispatchLoop(() => dispatchNotifications(db));
   const stop = () =>
     server.close(async () => {
-      clearInterval(dispatcher);
+      dispatcher.stop();
       await db.close();
       await unlink(lock).catch(() => {});
       process.exit(0);
